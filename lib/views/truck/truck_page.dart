@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import '../../models/app_state.dart';
+import '../../services/api_client.dart';
 
 class TruckPage extends StatefulWidget {
   const TruckPage({Key? key}) : super(key: key);
@@ -17,7 +19,10 @@ class _TruckPageState extends State<TruckPage> {
 
   // Localização Padrão de Recuo (Centro de Garanhuns - PE)
   LatLng _localizacaoUsuario = const LatLng(-8.8828, -36.4967);
-  LatLng _localizacaoCaminhaoProximo = const LatLng(-8.8850, -36.4930);
+  LatLng? _localizacaoCaminhaoProximo;
+  final List<LatLng> _caminhoCaminhao = [];
+  String _nomeRotaCaminhao = '';
+  Timer? _atualizadorCaminhao;
 
   bool _permissaoConcedida = false;
   bool _carregandoCoordenadas = false;
@@ -29,9 +34,34 @@ class _TruckPageState extends State<TruckPage> {
       _permissaoConcedida = true;
       _buscarCoordenadasPorEndereco();
     }
+    _carregarCaminhao();
+    _atualizadorCaminhao = Timer.periodic(const Duration(seconds: 10), (_) => _carregarCaminhao());
   }
 
   // Converte o endereço digitado pelo usuário em coordenadas GPS reais
+  Future<void> _carregarCaminhao() async {
+    try {
+      final latest = await ApiClient.instance.latestTruckLocation();
+      if (!mounted || latest == null) return;
+      final runId = latest['run_id'] as int;
+      final points = await ApiClient.instance.locationHistory(runId);
+      if (!mounted) return;
+      setState(() {
+        _localizacaoCaminhaoProximo = LatLng((latest['latitude'] as num).toDouble(), (latest['longitude'] as num).toDouble());
+        _nomeRotaCaminhao = '${latest['route_name'] ?? ''}';
+        _caminhoCaminhao
+          ..clear()
+          ..addAll(points.map((item) => LatLng((item['latitude'] as num).toDouble(), (item['longitude'] as num).toDouble())));
+      });
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    _atualizadorCaminhao?.cancel();
+    super.dispose();
+  }
+
   Future<void> _buscarCoordenadasPorEndereco() async {
     final usuario = usuarioLogadoGlobal;
     if (usuario == null || usuario.endereco.isEmpty) return;
@@ -64,8 +94,6 @@ class _TruckPageState extends State<TruckPage> {
 
           setState(() {
             _localizacaoUsuario = LatLng(lat, lon);
-            // Posiciona o caminhão fictício perto da localização real da casa do usuário
-            _localizacaoCaminhaoProximo = LatLng(lat - 0.0020, lon + 0.0025);
           });
 
           // Centraliza o mapa na casa do usuário
@@ -159,6 +187,8 @@ class _TruckPageState extends State<TruckPage> {
                 urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                 userAgentPackageName: 'com.example.coleta_de_lixo',
               ),
+              if (_caminhoCaminhao.length > 1)
+                PolylineLayer(polylines: [Polyline(points: _caminhoCaminhao, strokeWidth: 4, color: const Color(0xFF1E9C49))]),
               MarkerLayer(
                 markers: [
                   // MARCADOR 1: CASA DO CIDADÃO LOGADO
@@ -189,60 +219,22 @@ class _TruckPageState extends State<TruckPage> {
                       ),
                     ),
 
-                  // MARCADOR 2: CAMINHÃO FICTÍCIO EM ROTA PRÓXIMA
-                  Marker(
-                    width: 55.0,
-                    height: 55.0,
-                    point: _localizacaoCaminhaoProximo,
-                    child: GestureDetector(
-                      onTap: () {
-                        showModalBottomSheet(
+                  if (_localizacaoCaminhaoProximo != null)
+                    Marker(
+                      width: 55,
+                      height: 55,
+                      point: _localizacaoCaminhaoProximo!,
+                      child: GestureDetector(
+                        onTap: () => showModalBottomSheet(
                           context: context,
-                          shape: const RoundedRectangleBorder(
-                            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-                          ),
-                          builder: (context) => Container(
+                          builder: (context) => Padding(
                             padding: const EdgeInsets.all(20),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Row(
-                                  children: [
-                                    Icon(Icons.local_shipping, color: Color(0xFF006B4F), size: 30),
-                                    SizedBox(width: 10),
-                                    Text(
-                                      'Caminhão em Rota Próxima',
-                                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 12),
-                                Text(
-                                  'Status: Em atendimento na sua região',
-                                  style: TextStyle(color: const Color(0xFF006B4F), fontWeight: FontWeight.bold),
-                                ),
-                                const SizedBox(height: 6),
-                                const Text('Previsão de Passagem: ~15 a 20 minutos'),
-                                const Text('Rota: Setor Centro / Heliópolis / Magano'),
-                                const SizedBox(height: 12),
-                              ],
-                            ),
+                            child: Text(_nomeRotaCaminhao.isEmpty ? 'Caminh?o em coleta' : 'Caminh?o na rota $_nomeRotaCaminhao', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                           ),
-                        );
-                      },
-                      child: Container(
-                        decoration: const BoxDecoration(
-                          color: Color(0xFF006B4F),
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(color: Colors.black38, blurRadius: 6),
-                          ],
                         ),
-                        child: const Icon(Icons.local_shipping, color: Colors.white, size: 30),
+                        child: const Icon(Icons.local_shipping, color: Color(0xFF006B4F), size: 40),
                       ),
                     ),
-                  ),
                 ],
               ),
             ],
@@ -316,14 +308,14 @@ class _TruckPageState extends State<TruckPage> {
                             style: const TextStyle(fontSize: 13, color: Colors.grey),
                           ),
                           const Divider(height: 16),
-                          const Row(
+                          Row(
                             children: [
                               Icon(Icons.directions_bus, color: Color(0xFF006B4F), size: 18),
                               SizedBox(width: 6),
                               Expanded(
                                 child: Text(
-                                  'Caminhão mais próximo a 600m da sua localização.',
-                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                  _localizacaoCaminhaoProximo == null ? 'Nenhum caminhão está transmitindo localização.' : 'Coleta ativa: $_nomeRotaCaminhao.',
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                                 ),
                               ),
                             ],

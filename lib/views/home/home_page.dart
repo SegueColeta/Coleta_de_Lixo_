@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import '../../models/app_state.dart';
+import '../../services/api_client.dart';
 import '../admin/admin_page.dart';
 import '../calendar/calendar_page.dart';
 import '../driver/driver_page.dart';
@@ -18,6 +19,74 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
+  @override
+  void initState() {
+    super.initState();
+    _restaurarSessao();
+  }
+
+  Future<void> _restaurarSessao() async {
+    try {
+      final conta = await ApiClient.instance.currentUser();
+      if (!mounted || conta == null || conta['tipo'] != 'usuario') return;
+      setState(() => usuarioLogadoGlobal = UsuarioCidadao(
+        nome: conta['nome'] ?? '', email: conta['email'] ?? '',
+        endereco: conta['endereco'] ?? '', telefone: conta['telefone'] ?? '',
+      ));
+    } catch (_) {}
+  }
+
+  Future<void> _abrirPerfil() async {
+    Map<String, dynamic>? conta;
+    try { conta = await ApiClient.instance.currentUser(); } catch (_) {}
+    if (conta == null || !mounted) return;
+    final nome = TextEditingController(text: conta['nome']);
+    final email = TextEditingController(text: conta['email']);
+    final endereco = TextEditingController(text: conta['endereco']);
+    final telefone = TextEditingController(text: conta['telefone']);
+    final senha = TextEditingController();
+    final sair = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: const Text('Meu perfil'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: nome, decoration: const InputDecoration(labelText: 'Nome')),
+        TextField(controller: email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'E-mail')),
+        TextField(controller: telefone, decoration: const InputDecoration(labelText: 'Telefone')),
+        TextField(controller: senha, obscureText: true, decoration: const InputDecoration(labelText: 'Senha')),
+        TextField(controller: endereco, decoration: const InputDecoration(labelText: 'Endereço')),
+      ])),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('SAIR DA CONTA')),
+        ElevatedButton(onPressed: () => Navigator.pop(context, false), child: const Text('SALVAR')),
+      ],
+    ));
+    if (sair == true) {
+      await ApiClient.instance.logout();
+      if (mounted) setState(() => usuarioLogadoGlobal = null);
+    } else if (sair == false) {
+      try {
+        final values = <String, dynamic>{
+          'nome': nome.text.trim(),
+          'email': email.text.trim(),
+          'endereco': endereco.text.trim(),
+          'telefone': telefone.text.trim(),
+        };
+        if (senha.text.trim().isNotEmpty) values['senha'] = senha.text.trim();
+        await ApiClient.instance.updateProfile(values);
+        if (mounted) {
+          setState(() => usuarioLogadoGlobal = UsuarioCidadao(
+            nome: nome.text.trim(),
+            email: email.text.trim(),
+            endereco: endereco.text.trim(),
+            telefone: telefone.text.trim(),
+          ));
+        }
+      } catch (error) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    }
+    nome.dispose(); email.dispose(); endereco.dispose(); telefone.dispose(); senha.dispose();
+  }
+
   // Modal de Cadastro e Login do Cidadão
   void _exibirModalCidadao(BuildContext context) {
     final nomeCtrl = TextEditingController();
@@ -115,7 +184,7 @@ class _HomePageState extends State<HomePage> {
                       ),
                       const SizedBox(height: 16),
                       SizedBox(
-                        height: 380, // Aumentado levemente para acomodar melhor os novos campos
+                        height: 440,
                         child: TabBarView(
                           children: [
                             // Aba Cadastrar
@@ -250,6 +319,12 @@ class _HomePageState extends State<HomePage> {
                                       isDense: true,
                                     ),
                                   ),
+                                  const SizedBox(height: 10),
+                                  TextField(
+                                    controller: senhaCtrl,
+                                    obscureText: true,
+                                    decoration: const InputDecoration(labelText: 'Senha', border: OutlineInputBorder(), isDense: true),
+                                  ),
                                   const SizedBox(height: 16),
                                   ElevatedButton(
                                     style: ElevatedButton.styleFrom(
@@ -259,13 +334,26 @@ class _HomePageState extends State<HomePage> {
                                         borderRadius: BorderRadius.circular(10),
                                       ),
                                     ),
-                                    onPressed: () {
+                                    onPressed: () async {
                                       if (nomeCtrl.text.isNotEmpty &&
                                           emailCtrl.text.isNotEmpty &&
-                                          logradouroCtrl.text.isNotEmpty) {
+                                          logradouroCtrl.text.isNotEmpty &&
+                                          senhaCtrl.text.isNotEmpty) {
                                         final enderecoFormatado =
                                             '${logradouroCtrl.text.trim()}, ${numeroCtrl.text.trim()} - ${bairroCtrl.text.trim()}';
-
+                                        try {
+                                          await ApiClient.instance.register(
+                                            nome: nomeCtrl.text.trim(),
+                                            email: emailCtrl.text.trim(),
+                                            senha: senhaCtrl.text,
+                                            telefone: telefoneCtrl.text.trim(),
+                                            endereco: enderecoFormatado,
+                                          );
+                                        } catch (error) {
+                                          if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+                                          return;
+                                        }
+                                        if (!context.mounted) return;
                                         setState(() {
                                           usuarioLogadoGlobal = UsuarioCidadao(
                                             nome: nomeCtrl.text.trim(),
@@ -328,17 +416,18 @@ class _HomePageState extends State<HomePage> {
                                         borderRadius: BorderRadius.circular(10),
                                       ),
                                     ),
-                                    onPressed: () {
-                                      if (emailCtrl.text.isNotEmpty) {
-                                        setState(() {
-                                          usuarioLogadoGlobal = UsuarioCidadao(
-                                            nome: 'Usuário',
-                                            email: emailCtrl.text.trim(),
-                                            endereco: 'Rua São José',
-                                            telefone: '(00) 00000-0000',
-                                          );
-                                        });
+                                    onPressed: () async {
+                                      try {
+                                        final conta = await ApiClient.instance.login(emailCtrl.text.trim(), senhaCtrl.text);
+                                        if (conta['tipo'] != 'usuario') throw const ApiException('Use o acesso correspondente ao seu perfil.');
+                                        if (!context.mounted) return;
+                                        setState(() => usuarioLogadoGlobal = UsuarioCidadao(
+                                          nome: conta['nome'] ?? '', email: conta['email'] ?? '',
+                                          endereco: conta['endereco'] ?? '', telefone: conta['telefone'] ?? '',
+                                        ));
                                         Navigator.pop(context);
+                                      } catch (error) {
+                                        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
                                       }
                                     },
                                     child: const Text(
@@ -478,48 +567,25 @@ class _HomePageState extends State<HomePage> {
                           borderRadius: BorderRadius.circular(12),
                         ),
                       ),
-                      onPressed: () {
-                        if (perfilSelecionado == 0) {
-                          final cpfDigitado = cpfController.text.trim();
-                          final senhaDigitada = senhaController.text.trim();
-
-                          final motoristaLogado =
-                              listaMotoristasGlobais.firstWhere(
-                            (m) =>
-                                m.cpf == cpfDigitado &&
-                                m.senha == senhaDigitada,
-                            orElse: () => Motorista(
-                              nome: '',
-                              cpf: '',
-                              caminhao: '',
-                              senha: '',
-                            ),
-                          );
-
-                          if (motoristaLogado.cpf.isNotEmpty) {
-                            motoristaLogadoGlobal = motoristaLogado;
+                      onPressed: () async {
+                        try {
+                          final conta = await ApiClient.instance.login(cpfController.text.trim(), senhaController.text);
+                          if (!context.mounted) return;
+                          if (perfilSelecionado == 0 && conta['tipo'] == 'motorista') {
+                            motoristaLogadoGlobal = Motorista(
+                              nome: conta['nome'] ?? '', cpf: cpfController.text.trim(),
+                              caminhao: conta['caminhao'] ?? '', senha: '',
+                            );
                             Navigator.pop(context);
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => const DriverPage(),
-                              ),
-                            );
+                            Navigator.push(context, MaterialPageRoute(builder: (_) => const DriverPage()));
+                          } else if (perfilSelecionado == 1 && conta['tipo'] == 'adm') {
+                            Navigator.pop(context);
+                            Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminPage()));
                           } else {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('CPF ou Senha incorretos!'),
-                              ),
-                            );
+                            throw const ApiException('Este acesso n\u00e3o corresponde ao perfil selecionado.');
                           }
-                        } else {
-                          Navigator.pop(context);
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => const AdminPage(),
-                            ),
-                          );
+                        } catch (error) {
+                          if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
                         }
                       },
                       child: Text(
@@ -585,13 +651,12 @@ class _HomePageState extends State<HomePage> {
               // SAUDAÇÃO LOGO ABAIXO DA LOGO
               if (usuarioLogadoGlobal != null) ...[
                 const SizedBox(height: 8),
-                Text(
-                  'Olá, ${usuarioLogadoGlobal!.nome}!',
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF006B4F),
-                  ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text('Olá, ${usuarioLogadoGlobal!.nome}!', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF006B4F))),
+                    IconButton(onPressed: _abrirPerfil, tooltip: 'Meu perfil', icon: const Icon(Icons.account_circle, color: Color(0xFF006B4F))),
+                  ],
                 ),
               ],
 
@@ -613,7 +678,7 @@ class _HomePageState extends State<HomePage> {
                         buildCard(
                           context: context,
                           icon: Icons.notifications_none,
-                          title: 'Receber\nAviso',
+                          title: 'Notificações',
                           color: const Color(0xFF006B4F),
                           page: const NotificationPage(),
                         ),

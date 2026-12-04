@@ -7,6 +7,7 @@ enum TipoUsuario { usuario, motorista, adm }
 class StorageService {
   // Chaves do SharedPreferences
   static const String _keyColetas = 'historico_coletas';
+  static const String _keySolicitacoesEspeciais = 'solicitacoes_especiais';
   static const String _keyUsuarios = 'usuarios_cadastrados';
   static const String _keyUsuarioLogado = 'usuario_logado';
 
@@ -118,6 +119,52 @@ class StorageService {
     }
   }
 
+  static Future<bool> atualizarUsuario(String id, Map<String, String> dados) async {
+    final usuarios = await carregarUsuarios();
+    final index = usuarios.indexWhere((usuario) => usuario['id'] == id);
+    if (index < 0) return false;
+    final emailEmUso = usuarios.any((usuario) => usuario['email'] == dados['email'] && usuario['id'] != id);
+    if (emailEmUso) return false;
+    usuarios[index] = {...usuarios[index], ...dados};
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyUsuarios, jsonEncode(usuarios));
+    final sessao = await obterUsuarioLogado();
+    if (sessao?['id'] == id) await prefs.setString(_keyUsuarioLogado, jsonEncode(usuarios[index]));
+    return true;
+  }
+
+  static Future<void> excluirUsuario(String id) async {
+    final prefs = await SharedPreferences.getInstance();
+    final usuarios = await carregarUsuarios();
+    usuarios.removeWhere((usuario) => usuario['id'] == id);
+    await prefs.setString(_keyUsuarios, jsonEncode(usuarios));
+    final sessao = await obterUsuarioLogado();
+    if (sessao?['id'] == id) await prefs.remove(_keyUsuarioLogado);
+  }
+
+  static Future<List<Map<String, String>>> carregarSolicitacoesEspeciais() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final jsonString = prefs.getString(_keySolicitacoesEspeciais);
+      if (jsonString == null || jsonString.isEmpty) return [];
+      final List<dynamic> items = jsonDecode(jsonString);
+      return items.map((item) => Map<String, String>.from(item)).toList();
+    } catch (e) {
+      print('Erro ao carregar solicitações especiais: $e');
+      return [];
+    }
+  }
+
+  static Future<void> responderSolicitacaoEspecial(String id, String resposta) async {
+    final prefs = await SharedPreferences.getInstance();
+    final items = await carregarSolicitacoesEspeciais();
+    final index = items.indexWhere((item) => item['id'] == id);
+    if (index < 0) return;
+    items[index]['resposta'] = resposta;
+    items[index]['dataResposta'] = DateTime.now().toIso8601String();
+    await prefs.setString(_keySolicitacoesEspeciais, jsonEncode(items));
+  }
+
   // ==========================================
   //  SEÇÃO 2: HISTÓRICO DE COLETAS (SEU CÓDIGO)
   // ==========================================
@@ -151,6 +198,29 @@ class StorageService {
     } catch (e) {
       print('❌ Erro ao salvar no SharedPreferences: $e');
     }
+  }
+
+  static Future<void> salvarSolicitacaoEspecial({
+    required String descricao,
+    required String endereco,
+    required String nome,
+    required String telefone,
+    String? imagemBase64,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final itens = await carregarSolicitacoesEspeciais();
+    itens.insert(0, {
+      'id': DateTime.now().microsecondsSinceEpoch.toString(),
+      'descricao': descricao,
+      'endereco': endereco,
+      'nome': nome,
+      'telefone': telefone,
+      'data': DateTime.now().toIso8601String(),
+      'imagem': imagemBase64 ?? '',
+      'resposta': '',
+      'dataResposta': '',
+    });
+    await prefs.setString(_keySolicitacoesEspeciais, jsonEncode(itens));
   }
 
   // Carrega a lista completa

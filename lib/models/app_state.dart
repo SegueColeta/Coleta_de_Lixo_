@@ -1,5 +1,3 @@
-import 'package:flutter/material.dart';
-
 // Modelo do Cidadão
 class UsuarioCidadao {
   final String nome;
@@ -17,16 +15,20 @@ class UsuarioCidadao {
 
 // Modelo do Motorista
 class Motorista {
+  final String id;
   final String nome;
   final String cpf;
   final String caminhao;
   final String senha;
+  final String email;
 
   Motorista({
     required this.nome,
     required this.cpf,
     required this.caminhao,
     required this.senha,
+    this.id = '',
+    this.email = '',
   });
 }
 
@@ -39,6 +41,8 @@ class Rota {
   final DateTime? dataExata;
   final String motoristaNome;
   final String motoristaCpf;
+  final String bairro;
+  final List<int> diasSemana;
 
   Rota({
     required this.id,
@@ -48,6 +52,8 @@ class Rota {
     this.dataExata,
     required this.motoristaNome,
     required this.motoristaCpf,
+    this.bairro = '',
+    this.diasSemana = const [],
   });
 }
 

@@ -1,8 +1,24 @@
 import 'package:flutter/material.dart';
 import '../../controllers/notification_controller.dart';
+import '../../services/api_client.dart';
 
-class NotificationPage extends StatelessWidget {
+class NotificationPage extends StatefulWidget {
   const NotificationPage({super.key});
+
+  @override
+  State<NotificationPage> createState() => _NotificationPageState();
+}
+
+class _NotificationPageState extends State<NotificationPage> {
+  late final Future<List<Map<String, dynamic>>> _specialRequestsFuture;
+  late final Future<List<Map<String, dynamic>>> _notificationsFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _specialRequestsFuture = ApiClient.instance.specialRequests();
+    _notificationsFuture = ApiClient.instance.notifications();
+  }
 
   // Função auxiliar para formatar a data (transforma 2026-08-03 em 03/08/2026)
   String _formatarData(String? dateString) {
@@ -105,6 +121,55 @@ class NotificationPage extends StatelessWidget {
                     ],
                   ),
                 ),
+              FutureBuilder<List<Map<String, dynamic>>>(
+                future: _specialRequestsFuture,
+                builder: (context, snapshot) {
+                  final respondidas = (snapshot.data ?? [])
+                      .where((item) => (item['response'] ?? '').toString().isNotEmpty)
+                      .toList();
+                  if (respondidas.isEmpty) return const SizedBox.shrink();
+                  return ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 220),
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: respondidas.length,
+                      itemBuilder: (context, index) {
+                        final item = respondidas[index];
+                        return Card(
+                          margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                          child: ListTile(
+                            leading: const Icon(Icons.mark_email_read, color: Color(0xFF006B4F)),
+                            title: Text('Coleta especial: ${item['description'] ?? ''}'),
+                            subtitle: Text('${item['status']} • ${item['response']}'),
+                          ),
+                        );
+                      },
+                    ),
+                  );
+                },
+              ),
+              FutureBuilder<List<Map<String, dynamic>>>(
+                future: _notificationsFuture,
+                builder: (context, snapshot) {
+                  final avisos = snapshot.data ?? [];
+                  if (avisos.isEmpty) return const SizedBox.shrink();
+                  return ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 200),
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: avisos.length,
+                      itemBuilder: (context, index) => Card(
+                        margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                        child: ListTile(
+                          leading: const Icon(Icons.campaign, color: Color(0xFF006B4F)),
+                          title: Text(avisos[index]['title'] ?? ''),
+                          subtitle: Text(avisos[index]['body'] ?? ''),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
               Expanded(
                 child: notificacoes.isEmpty
                     ? Center(

@@ -20,7 +20,9 @@ class _SpecialCollectionPageState extends State<SpecialCollectionPage> {
   void initState() {
     super.initState();
     _controller.carregarHistorico().then((_) {
-      setState(() {});
+      if (mounted) setState(() {});
+    }).catchError((error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
     });
   }
 
@@ -74,7 +76,13 @@ class _SpecialCollectionPageState extends State<SpecialCollectionPage> {
   }
 
   Future<void> _enviarSolicitacao() async {
-    bool sucesso = await _controller.salvarSolicitacao();
+    bool sucesso;
+    try {
+      sucesso = await _controller.salvarSolicitacao();
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+      return;
+    }
 
     if (sucesso && mounted) {
       setState(() {

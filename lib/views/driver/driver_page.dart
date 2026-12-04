@@ -1,126 +1,118 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
-
-// Import com caminho relativo correto
+import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:latlong2/latlong.dart';
 import '../../models/app_state.dart';
+import '../../services/api_client.dart';
 
 class DriverPage extends StatefulWidget {
-  const DriverPage({Key? key}) : super(key: key);
-
+  const DriverPage({super.key});
   @override
   State<DriverPage> createState() => _DriverPageState();
 }
 
 class _DriverPageState extends State<DriverPage> {
-  bool _emAndamento = false;
+  List<Map<String, dynamic>> _routes = [];
+  Map<String, dynamic>? _activeRun;
+  LatLng? _position;
+  final List<LatLng> _track = [];
+  StreamSubscription<Position>? _positionSubscription;
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() { super.initState(); _load(); }
+
+  Future<void> _load() async {
+    try {
+      final results = await Future.wait([ApiClient.instance.routes(), ApiClient.instance.driverRuns()]);
+      final routes = results[0];
+      final runs = results[1];
+      final active = runs.where((run) => run['status'] == 'em_andamento').toList();
+      if (mounted) setState(() { _routes = routes; _activeRun = active.isEmpty ? null : active.first; _loading = false; _error = null; });
+      if (_activeRun != null) await _beginGps(_activeRun!['id'] as int);
+    } catch (error) {
+      if (mounted) setState(() { _error = error.toString(); _loading = false; });
+    }
+  }
+
+  Future<void> _start(Map<String, dynamic> route) async {
+    try {
+      final run = await ApiClient.instance.startRoute(route['id'] as int);
+      if (mounted) setState(() => _activeRun = run);
+      await _load();
+    } catch (error) { _showError(error); }
+  }
+
+  Future<void> _beginGps(int runId) async {
+    if (!await Geolocator.isLocationServiceEnabled()) {
+      _showError('Ative o GPS para compartilhar a localização do caminhão.');
+      return;
+    }
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) permission = await Geolocator.requestPermission();
+    if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
+      _showError('Permita o acesso à localização para rastrear a coleta.');
+      return;
+    }
+    await _positionSubscription?.cancel();
+    const settings = LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: 20);
+    _positionSubscription = Geolocator.getPositionStream(locationSettings: settings).listen((position) async {
+      final point = LatLng(position.latitude, position.longitude);
+      if (mounted) setState(() {
+        _position = point;
+        _track.add(point);
+        if (_track.length > 500) _track.removeAt(0);
+      });
+      try { await ApiClient.instance.recordLocation(runId, position.latitude, position.longitude); }
+      catch (error) { debugPrint('Falha ao salvar localização: $error'); }
+    });
+  }
+
+  Future<void> _finish() async {
+    final run = _activeRun;
+    if (run == null) return;
+    try {
+      await ApiClient.instance.finishRoute(run['route_id'] as int);
+      await _positionSubscription?.cancel();
+      if (mounted) setState(() { _activeRun = null; _track.clear(); });
+      await _load();
+    } catch (error) { _showError(error); }
+  }
+
+  void _showError(Object error) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString()))); }
+
+  @override
+  void dispose() { _positionSubscription?.cancel(); super.dispose(); }
 
   @override
   Widget build(BuildContext context) {
-    final motorista = motoristaLogadoGlobal;
-
-    // Filtra para exibir APENAS as rotas destinadas ao motorista conectado
-    final minhasRotas = listaRotasGlobais.where((rota) {
-      if (motorista == null) return false;
-      final cpfRota = rota.motoristaCpf.replaceAll(RegExp(r'\D'), '');
-      final cpfMotorista = motorista.cpf.replaceAll(RegExp(r'\D'), '');
-      return cpfRota == cpfMotorista;
-    }).toList();
-
+    final driver = motoristaLogadoGlobal;
     return Scaffold(
-      appBar: AppBar(
-        iconTheme: const IconThemeData( color: Colors.white),
-       title: const Text('Painel do Motorista',
-        style: TextStyle(color:Colors.white)
-      ),
-        backgroundColor: const Color(0xFF006B4F),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.logout),
-            onPressed: () {
-              motoristaLogadoGlobal = null;
-              Navigator.pop(context);
-            },
-          )
-        ],
-      ),
-      body: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Card com Informações do Motorista Logado
-            Card(
-              color: Colors.green.shade50,
-              child: ListTile(
-                leading: const Icon(Icons.local_shipping, size: 40, color: Color(0xFF006B4F)),
-                title: Text(
-                  motorista?.nome ?? 'Motorista Desconhecido',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                subtitle: Text('Veículo: ${motorista?.caminhao ?? "Não atrelado"}\nCPF: ${motorista?.cpf ?? ""}'),
-              ),
-            ),
-            const SizedBox(height: 20),
-
-            // Botão de Status da Coleta
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _emAndamento ? Colors.orange : const Color(0xFF006B4F),
-                ),
-                icon: Icon(_emAndamento ? Icons.pause : Icons.play_arrow, color: Colors.white),
-                label: Text(
-                  _emAndamento ? 'PAUSAR COLETA' : 'INICIAR COLETA DA ROTA',
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                ),
-                onPressed: () {
-                  setState(() {
-                    _emAndamento = !_emAndamento;
-                  });
-                },
-              ),
-            ),
-            const SizedBox(height: 20),
-
-            const Text(
-              'Suas Rotas Atribuídas',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF006B4F)),
-            ),
-            const SizedBox(height: 10),
-
-            // Lista de Rotas Filtradas
-            Expanded(
-              child: minhasRotas.isEmpty
-                  ? const Center(
-                      child: Text(
-                        'Nenhuma rota foi atribuída a você no momento pelo Admin.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: Colors.grey, fontSize: 16),
-                      ),
-                    )
-                  : ListView.builder(
-                      itemCount: minhasRotas.length,
-                      itemBuilder: (context, index) {
-                        final rota = minhasRotas[index];
-                        return Card(
-                          elevation: 2,
-                          margin: const EdgeInsets.symmetric(vertical: 6),
-                          child: ListTile(
-                            leading: const Icon(Icons.alt_route, color: Color(0xFF1E9C49)),
-                            title: Text(
-                              rota.nome,
-                              style: const TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                            subtitle: Text('Ruas: ${rota.ruas}\nHorário: ${rota.horario}'),
-                          ),
-                        );
-                      },
-                    ),
-            ),
-          ],
-        ),
-      ),
+      appBar: AppBar(title: const Text('Painel do motorista'), backgroundColor: const Color(0xFF006B4F), foregroundColor: Colors.white,
+        actions: [IconButton(icon: const Icon(Icons.logout), onPressed: () async { await _positionSubscription?.cancel(); await ApiClient.instance.logout(); motoristaLogadoGlobal = null; if (mounted) Navigator.pop(context); })]),
+      body: _loading ? const Center(child: CircularProgressIndicator(color: Color(0xFF006B4F))) : Column(children: [
+        Card(margin: const EdgeInsets.all(12), child: ListTile(leading: const Icon(Icons.local_shipping, color: Color(0xFF006B4F), size: 36), title: Text(driver?.nome ?? 'Motorista'), subtitle: Text('Veículo: ${driver?.caminhao ?? "Não informado"}'))),
+        if (_error != null) Padding(padding: const EdgeInsets.all(8), child: Text(_error!, style: const TextStyle(color: Colors.red))),
+        if (_position != null) SizedBox(height: 210, child: FlutterMap(options: MapOptions(initialCenter: _position!, initialZoom: 15), children: [
+          TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', userAgentPackageName: 'com.example.coleta_de_lixo'),
+          if (_track.length > 1) PolylineLayer(polylines: [Polyline(points: _track, strokeWidth: 4, color: const Color(0xFF006B4F))]),
+          MarkerLayer(markers: [Marker(point: _position!, width: 44, height: 44, child: const Icon(Icons.local_shipping, color: Color(0xFF006B4F), size: 36))]),
+        ])),
+        const Padding(padding: EdgeInsets.fromLTRB(16, 8, 16, 4), child: Align(alignment: Alignment.centerLeft, child: Text('Minhas rotas', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)))),
+        Expanded(child: _routes.isEmpty ? const Center(child: Text('Nenhuma rota atribuída.')) : ListView.builder(padding: const EdgeInsets.symmetric(horizontal: 12), itemCount: _routes.length, itemBuilder: (context, index) {
+          final route = _routes[index];
+          final active = _activeRun?['route_id'] == route['id'];
+          return Card(child: ListTile(
+            leading: Icon(active ? Icons.navigation : Icons.alt_route, color: const Color(0xFF006B4F)),
+            title: Text(route['nome'] ?? ''),
+            subtitle: Text('${(route['ruas'] as List? ?? []).join(', ')}\n${route['horario'] ?? ''}'),
+            isThreeLine: true,
+            trailing: active ? IconButton(icon: const Icon(Icons.stop_circle_outlined, color: Colors.red), tooltip: 'Finalizar coleta', onPressed: _finish) : IconButton(icon: const Icon(Icons.play_circle_outline, color: Color(0xFF006B4F)), tooltip: 'Iniciar coleta', onPressed: _activeRun == null ? () => _start(route) : null),
+          ));
+        })),
+      ]),
     );
   }
 }

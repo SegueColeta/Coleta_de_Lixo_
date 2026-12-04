@@ -1,7 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import '../../models/app_state.dart';
+import 'admin_notifications_page.dart';
+import 'admin_access_page.dart';
+import '../../services/api_client.dart';
 
 class AdminPage extends StatefulWidget {
   const AdminPage({Key? key}) : super(key: key);
@@ -12,9 +16,12 @@ class AdminPage extends StatefulWidget {
 
 class _AdminPageState extends State<AdminPage> {
   int _opcaoSelecionada = 0;
+  bool _carregandoDados = true;
+  String? _erroDados;
 
   // Controllers para Cadastro de Rota
   final TextEditingController _nomeRotaController = TextEditingController();
+  final TextEditingController _bairroController = TextEditingController();
   final TextEditingController _ruasController = TextEditingController();
   DateTime? _dataHoraSelecionada;
   Motorista? _motoristaSelecionadoParaRota;
@@ -25,22 +32,65 @@ class _AdminPageState extends State<AdminPage> {
   final TextEditingController _caminhaoController = TextEditingController();
   final TextEditingController _senhaController = TextEditingController();
 
-  // Coordenadas Centrais de Garanhuns - PE
-  final LatLng _coordenadaGaranhuns = const LatLng(-8.8828, -36.4967);
+  List<Map<String, dynamic>> _locaisAtivos = [];
+  final Map<int, List<LatLng>> _percursosAtivos = {};
+  Timer? _timerLocalizacao;
 
-  // Pontos de apoio estratégicos em Garanhuns para plotar os caminhões no mapa
-  final List<LatLng> _pontosGaranhuns = const [
-    LatLng(-8.8828, -36.4967), // Centro / Av. Santo Antônio
-    LatLng(-8.8890, -36.4850), // Heliópolis / Av. Rui Barbosa
-    LatLng(-8.8750, -36.4910), // Severiano Moraes Filho
-    LatLng(-8.8920, -36.5020), // Boa Vista
-    LatLng(-8.8780, -36.5080), // Magano
-    LatLng(-8.8980, -36.4780), // São José
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _carregarDadosApi();
+  }
+
+  Future<void> _carregarDadosApi() async {
+    try {
+      final results = await Future.wait([ApiClient.instance.users(), ApiClient.instance.routes()]);
+      final usuarios = results[0];
+      final rotasApi = results[1];
+      final motoristas = usuarios.where((item) => item['tipo'] == 'motorista' && item['ativo'] == true).toList();
+      listaMotoristasGlobais = motoristas.map((item) => Motorista(
+        id: '${item['id']}', email: '${item['email']}', nome: '${item['nome']}',
+        cpf: '${item['email']}', caminhao: '${item['caminhao'] ?? ''}', senha: '',
+      )).toList();
+      listaRotasGlobais = rotasApi.map((item) {
+        final driver = motoristas.where((m) => m['id'] == item['motorista_id']).toList();
+        return Rota(
+          id: '${item['id']}', nome: '${item['nome']}', ruas: (item['ruas'] as List).join(', '),
+          horario: '${item['horario']}', motoristaNome: driver.isEmpty ? '' : '${driver.first['nome']}',
+          motoristaCpf: driver.isEmpty ? '' : '${driver.first['email']}',
+          bairro: '${item['bairro'] ?? ''}', diasSemana: List<int>.from(item['dias_semana'] ?? const []),
+        );
+      }).toList();
+      if (mounted) setState(() { _carregandoDados = false; _erroDados = null; });
+    } catch (error) {
+      if (mounted) setState(() { _carregandoDados = false; _erroDados = error.toString(); });
+    }
+  }
+
+  Future<void> _atualizarLocalizacoes() async {
+    try {
+      final locations = await ApiClient.instance.activeTruckLocations();
+      final histories = await Future.wait(locations.map((item) => ApiClient.instance.locationHistory(item['run_id'] as int)));
+      if (!mounted) return;
+      setState(() {
+        _locaisAtivos = locations;
+        _percursosAtivos
+          ..clear()
+          ..addEntries(List.generate(locations.length, (index) {
+            final points = histories[index].map((point) => LatLng((point['latitude'] as num).toDouble(), (point['longitude'] as num).toDouble())).toList();
+            return MapEntry(locations[index]['run_id'] as int, points);
+          }));
+      });
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+    }
+  }
 
   @override
   void dispose() {
+    _timerLocalizacao?.cancel();
     _nomeRotaController.dispose();
+    _bairroController.dispose();
     _ruasController.dispose();
     _nomeMotoristaController.dispose();
     _cpfController.dispose();
@@ -77,54 +127,45 @@ class _AdminPageState extends State<AdminPage> {
     return inicial;
   }
 
-  // Cadastrar Rota
-  void _cadastrarRota() {
-    if (_nomeRotaController.text.isEmpty || _ruasController.text.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Preencha o nome e as ruas da rota!')),
-      );
+  // Cadastra a rota no banco compartilhado pela API.
+  Future<void> _cadastrarRota() async {
+    if (_nomeRotaController.text.trim().isEmpty || _bairroController.text.trim().isEmpty || _ruasController.text.trim().isEmpty || _motoristaSelecionadoParaRota == null || _dataHoraSelecionada == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Informe nome, ruas, motorista e dia da coleta.')));
       return;
     }
-
-    if (_motoristaSelecionadoParaRota == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Selecione o motorista para esta rota!')),
-      );
+    if (_motoristaSelecionadoParaRota!.id.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Este motorista ainda n\u00e3o possui acesso pela API.')));
       return;
     }
-
-    final dataFormatada = _dataHoraSelecionada != null
-        ? '${_dataHoraSelecionada!.day}/${_dataHoraSelecionada!.month} às ${_dataHoraSelecionada!.hour}:${_dataHoraSelecionada!.minute.toString().padLeft(2, '0')}'
-        : 'Horário não informado';
-
-    setState(() {
-      listaRotasGlobais.add(
-        Rota(
-          id: 'rota_${DateTime.now().millisecondsSinceEpoch}',
-          nome: _nomeRotaController.text,
-          ruas: _ruasController.text,
-          horario: dataFormatada,
-          dataExata: _dataHoraSelecionada,
-          motoristaNome: _motoristaSelecionadoParaRota!.nome,
-          motoristaCpf: _motoristaSelecionadoParaRota!.cpf,
-        ),
-      );
-
+    try {
+      final selected = _dataHoraSelecionada;
+      final time = selected == null ? '' : '${selected.hour.toString().padLeft(2, '0')}:${selected.minute.toString().padLeft(2, '0')}';
+      await ApiClient.instance.createRoute({
+        'nome': _nomeRotaController.text.trim(),
+        'bairro': _bairroController.text.trim(),
+        'ruas': _ruasController.text.split(',').map((value) => value.trim()).where((value) => value.isNotEmpty).toList(),
+        'dias_semana': selected == null ? <int>[] : <int>[selected.weekday],
+        'horario': time,
+        'motorista_id': int.parse(_motoristaSelecionadoParaRota!.id),
+        'ativo': true,
+      });
       _nomeRotaController.clear();
+      _bairroController.clear();
       _ruasController.clear();
       _dataHoraSelecionada = null;
       _motoristaSelecionadoParaRota = null;
-    });
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Rota cadastrada e atribuída ao motorista!')),
-    );
+      await _carregarDadosApi();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Rota salva para todos os usu?rios.')));
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+    }
   }
 
   // MODAL PARA EDITAR ROTA (Mudar motorista, ruas, horários)
   void _abrirModalEditarRota(Rota rotaOriginal, int index) {
     final editNomeCtrl = TextEditingController(text: rotaOriginal.nome);
     final editRuasCtrl = TextEditingController(text: rotaOriginal.ruas);
+    final editBairroCtrl = TextEditingController(text: rotaOriginal.bairro);
     DateTime? editDataHora = rotaOriginal.dataExata;
     
     // Procura motorista atual da rota na lista global
@@ -155,6 +196,8 @@ class _AdminPageState extends State<AdminPage> {
                       controller: editRuasCtrl,
                       decoration: const InputDecoration(labelText: 'Ruas Atendidas', border: OutlineInputBorder()),
                     ),
+                    const SizedBox(height: 12),
+                    TextField(controller: editBairroCtrl, decoration: const InputDecoration(labelText: 'Bairro', border: OutlineInputBorder())),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<Motorista>(
                       value: editMotorista,
@@ -211,29 +254,22 @@ class _AdminPageState extends State<AdminPage> {
                 ),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF006B4F)),
-                  onPressed: () {
-                    if (editNomeCtrl.text.isEmpty || editRuasCtrl.text.isEmpty) return;
-
-                    final dataFormatada = editDataHora != null
-                        ? '${editDataHora!.day}/${editDataHora!.month} às ${editDataHora!.hour}:${editDataHora!.minute.toString().padLeft(2, '0')}'
-                        : rotaOriginal.horario;
-
-                    setState(() {
-                      listaRotasGlobais[index] = Rota(
-                        id: rotaOriginal.id,
-                        nome: editNomeCtrl.text,
-                        ruas: editRuasCtrl.text,
-                        horario: dataFormatada,
-                        dataExata: editDataHora,
-                        motoristaNome: editMotorista?.nome ?? rotaOriginal.motoristaNome,
-                        motoristaCpf: editMotorista?.cpf ?? rotaOriginal.motoristaCpf,
-                      );
-                    });
-
-                    Navigator.pop(context);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Rota atualizada com sucesso!')),
-                    );
+                  onPressed: () async {
+                    if (editNomeCtrl.text.trim().isEmpty || editBairroCtrl.text.trim().isEmpty || editRuasCtrl.text.trim().isEmpty) return;
+                    try {
+                      final time = editDataHora == null ? rotaOriginal.horario : '${editDataHora!.hour.toString().padLeft(2, '0')}:${editDataHora!.minute.toString().padLeft(2, '0')}';
+                      await ApiClient.instance.updateRoute(int.parse(rotaOriginal.id), {
+                        'nome': editNomeCtrl.text.trim(), 'bairro': editBairroCtrl.text.trim(),
+                        'ruas': editRuasCtrl.text.split(',').map((value) => value.trim()).where((value) => value.isNotEmpty).toList(),
+                        'dias_semana': editDataHora == null ? rotaOriginal.diasSemana : <int>[editDataHora!.weekday],
+                        'horario': time, 'motorista_id': editMotorista == null ? null : int.parse(editMotorista!.id), 'ativo': true,
+                      });
+                      if (!context.mounted) return;
+                      Navigator.pop(context);
+                      await _carregarDadosApi();
+                    } catch (error) {
+                      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+                    }
                   },
                   child: const Text('SALVAR', style: TextStyle(color: Colors.white)),
                 ),
@@ -245,90 +281,56 @@ class _AdminPageState extends State<AdminPage> {
     );
   }
 
-  // Cadastrar Motorista
-  void _cadastrarMotorista() {
-    if (_nomeMotoristaController.text.isEmpty ||
-        _cpfController.text.isEmpty ||
-        _caminhaoController.text.isEmpty ||
-        _senhaController.text.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Preencha todos os campos do motorista!')),
-      );
+  // Cria a conta de motorista no servi?o compartilhado.
+  Future<void> _cadastrarMotorista() async {
+    if (_nomeMotoristaController.text.trim().isEmpty || _cpfController.text.trim().isEmpty || _caminhaoController.text.trim().isEmpty || _senhaController.text.length < 8) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Preencha os dados. A senha deve ter pelo menos 8 caracteres.')));
       return;
     }
-
-    final cpfLimpo = _cpfController.text.replaceAll(RegExp(r'\D'), '');
-
-    setState(() {
-      listaMotoristasGlobais.add(
-        Motorista(
-          nome: _nomeMotoristaController.text,
-          cpf: cpfLimpo,
-          caminhao: _caminhaoController.text,
-          senha: _senhaController.text,
-        ),
-      );
-
-      _nomeMotoristaController.clear();
-      _cpfController.clear();
-      _caminhaoController.clear();
-      _senhaController.clear();
-    });
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Motorista cadastrado no sistema!')),
-    );
+    try {
+      await ApiClient.instance.createUser({
+        'nome': _nomeMotoristaController.text.trim(),
+        'email': _cpfController.text.replaceAll(RegExp(r'\D'), ''),
+        'senha': _senhaController.text,
+        'telefone': '', 'endereco': '', 'tipo': 'motorista',
+        'caminhao': _caminhaoController.text.trim(),
+      });
+      _nomeMotoristaController.clear(); _cpfController.clear(); _caminhaoController.clear(); _senhaController.clear();
+      await _carregarDadosApi();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Motorista cadastrado.')));
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+    }
   }
 
   // MODAL PARA EDITAR MOTORISTA
-  void _abrirModalEditarMotorista(Motorista m, int index) {
-    final editNome = TextEditingController(text: m.nome);
-    final editCpf = TextEditingController(text: m.cpf);
-    final editCaminhao = TextEditingController(text: m.caminhao);
-    final editSenha = TextEditingController(text: m.senha);
-
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Editar Motorista', style: TextStyle(color: Color(0xFF006B4F), fontWeight: FontWeight.bold)),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(controller: editNome, decoration: const InputDecoration(labelText: 'Nome', border: OutlineInputBorder())),
-              const SizedBox(height: 10),
-              TextField(controller: editCpf, decoration: const InputDecoration(labelText: 'CPF', border: OutlineInputBorder())),
-              const SizedBox(height: 10),
-              TextField(controller: editCaminhao, decoration: const InputDecoration(labelText: 'Caminhão', border: OutlineInputBorder())),
-              const SizedBox(height: 10),
-              TextField(controller: editSenha, decoration: const InputDecoration(labelText: 'Senha', border: OutlineInputBorder())),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('CANCELAR', style: TextStyle(color: Colors.grey))),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF006B4F)),
-            onPressed: () {
-              setState(() {
-                listaMotoristasGlobais[index] = Motorista(
-                  nome: editNome.text,
-                  cpf: editCpf.text.replaceAll(RegExp(r'\D'), ''),
-                  caminhao: editCaminhao.text,
-                  senha: editSenha.text,
-                );
-              });
-              Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Motorista atualizado com sucesso!')),
-              );
-            },
-            child: const Text('SALVAR', style: TextStyle(color: Colors.white)),
-          ),
-        ],
-      ),
-    );
+  void _abrirModalEditarMotorista(Motorista motorista, int index) {
+    final name = TextEditingController(text: motorista.nome);
+    final cpf = TextEditingController(text: motorista.cpf);
+    final truck = TextEditingController(text: motorista.caminhao);
+    final password = TextEditingController();
+    showDialog(context: context, builder: (dialogContext) => AlertDialog(
+      title: const Text('Editar motorista'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: name, decoration: const InputDecoration(labelText: 'Nome')),
+        TextField(controller: cpf, decoration: const InputDecoration(labelText: 'CPF')),
+        TextField(controller: truck, decoration: const InputDecoration(labelText: 'Caminh?o')),
+        TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'Nova senha (opcional)')),
+      ])),
+      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('CANCELAR')),
+        ElevatedButton(onPressed: () async {
+          try {
+            final values = <String, dynamic>{'nome': name.text.trim(), 'email': cpf.text.replaceAll(RegExp(r'\D'), ''), 'caminhao': truck.text.trim()};
+            if (password.text.isNotEmpty) values['senha'] = password.text;
+            await ApiClient.instance.updateUser(int.parse(motorista.id), values);
+            if (!dialogContext.mounted) return;
+            Navigator.pop(dialogContext);
+            await _carregarDadosApi();
+          } catch (error) {
+            if (dialogContext.mounted) ScaffoldMessenger.of(dialogContext).showSnackBar(SnackBar(content: Text(error.toString())));
+          }
+        }, child: const Text('SALVAR'))],
+    )).then((_) { name.dispose(); cpf.dispose(); truck.dispose(); password.dispose(); });
   }
 
   @override
@@ -345,18 +347,29 @@ class _AdminPageState extends State<AdminPage> {
       ),
         elevation: 0,
       ),
-      body: Column(
+      body: _carregandoDados
+          ? const Center(child: CircularProgressIndicator(color: Color(0xFF006B4F)))
+          : Column(
         children: [
+          if (_erroDados != null)
+            MaterialBanner(
+              content: Text(_erroDados!),
+              actions: [TextButton(onPressed: _carregarDadosApi, child: const Text('TENTAR NOVAMENTE'))],
+            ),
           Container(
             color: const Color(0xFF006B4F),
             padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                _buildBotaoAba(0, 'Rotas', Icons.alt_route),
-                _buildBotaoAba(1, 'Motoristas', Icons.person_add),
-                _buildBotaoAba(2, 'Acompanhamento', Icons.map),
-              ],
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  _buildBotaoAba(0, 'Rotas', Icons.alt_route),
+                  _buildBotaoAba(1, 'Motoristas', Icons.person_add),
+                  _buildBotaoAba(2, 'Acompanhamento', Icons.map),
+                  _buildBotaoAba(3, 'Notificações', Icons.notifications),
+                  _buildBotaoAba(4, 'Acessos', Icons.manage_accounts),
+                ],
+              ),
             ),
           ),
           Expanded(
@@ -364,7 +377,11 @@ class _AdminPageState extends State<AdminPage> {
                 ? _buildTelaRotas()
                 : _opcaoSelecionada == 1
                     ? _buildTelaMotoristas()
-                    : _buildTelaAcompanhamento(),
+                    : _opcaoSelecionada == 2
+                        ? _buildTelaAcompanhamento()
+                        : _opcaoSelecionada == 3
+                            ? const AdminNotificationsPage()
+                            : const AdminAccessPage(),
           ),
         ],
       ),
@@ -374,7 +391,14 @@ class _AdminPageState extends State<AdminPage> {
   Widget _buildBotaoAba(int index, String titulo, IconData icone) {
     bool selecionado = _opcaoSelecionada == index;
     return GestureDetector(
-      onTap: () => setState(() => _opcaoSelecionada = index),
+      onTap: () {
+        setState(() => _opcaoSelecionada = index);
+        _timerLocalizacao?.cancel();
+        if (index == 2) {
+          _atualizarLocalizacoes();
+          _timerLocalizacao = Timer.periodic(const Duration(seconds: 10), (_) => _atualizarLocalizacoes());
+        }
+      },
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
@@ -419,6 +443,8 @@ class _AdminPageState extends State<AdminPage> {
               contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
             ),
           ),
+          const SizedBox(height: 12),
+          TextField(controller: _bairroController, decoration: InputDecoration(hintText: 'Bairro atendido', border: OutlineInputBorder(borderRadius: BorderRadius.circular(6)), contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14))),
           const SizedBox(height: 12),
           TextField(
             controller: _ruasController,
@@ -518,7 +544,7 @@ class _AdminPageState extends State<AdminPage> {
                         leading: const Icon(Icons.alt_route, color: Color(0xFF006B4F), size: 30),
                         title: Text(rota.nome, style: const TextStyle(fontWeight: FontWeight.bold)),
                         subtitle: Text(
-                          '${rota.ruas}\n'
+                          '${rota.bairro} • ${rota.ruas}\n'
                           'Motorista: ${rota.motoristaNome}\n'
                           'Horário: ${rota.horario}',
                         ),
@@ -534,8 +560,13 @@ class _AdminPageState extends State<AdminPage> {
                             IconButton(
                               icon: const Icon(Icons.delete, color: Colors.red),
                               tooltip: 'Excluir Rota',
-                              onPressed: () {
-                                setState(() => listaRotasGlobais.removeAt(index));
+                              onPressed: () async {
+                                try {
+                                  await ApiClient.instance.deleteRoute(int.parse(rota.id));
+                                  await _carregarDadosApi();
+                                } catch (error) {
+                                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+                                }
                               },
                             ),
                           ],
@@ -625,7 +656,7 @@ class _AdminPageState extends State<AdminPage> {
                       child: ListTile(
                         leading: const Icon(Icons.person, color: Color(0xFF1E9C49), size: 30),
                         title: Text(motorista.nome, style: const TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text('CPF: ${motorista.cpf} | Senha: ${motorista.senha}\nCaminhão: ${motorista.caminhao}'),
+                        subtitle: Text('CPF: ${motorista.cpf}\nCaminhão: ${motorista.caminhao}'),
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -637,8 +668,13 @@ class _AdminPageState extends State<AdminPage> {
                             IconButton(
                               icon: const Icon(Icons.delete, color: Colors.red),
                               tooltip: 'Excluir Motorista',
-                              onPressed: () {
-                                setState(() => listaMotoristasGlobais.removeAt(index));
+                              onPressed: () async {
+                                try {
+                                  await ApiClient.instance.deleteUser(int.parse(motorista.id));
+                                  await _carregarDadosApi();
+                                } catch (error) {
+                                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+                                }
                               },
                             ),
                           ],
@@ -652,114 +688,45 @@ class _AdminPageState extends State<AdminPage> {
     );
   }
 
-  // ABA 3: MAPA COM CAMINHÕES EM GARANHUNS PE
+  // Acompanhamento em tempo real das coletas ativas.
   Widget _buildTelaAcompanhamento() {
-    // Gerar marcadores de caminhão dinamicamente para cada rota cadastrada
-    final List<Marker> marcadoresCaminhoes = [];
-
-    for (int i = 0; i < listaRotasGlobais.length; i++) {
-      final rota = listaRotasGlobais[i];
-      // Pega uma coordenada de Garanhuns com base no índice da rota
-      final posicao = _pontosGaranhuns[i % _pontosGaranhuns.length];
-
-      marcadoresCaminhoes.add(
-        Marker(
-          width: 60.0,
-          height: 60.0,
-          point: posicao,
-          child: GestureDetector(
-            onTap: () {
-              showModalBottomSheet(
-                context: context,
-                shape: const RoundedRectangleBorder(
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-                ),
-                builder: (context) => Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.local_shipping, color: Color(0xFF1E9C49), size: 32),
-                          const SizedBox(width: 10),
-                          Text(
-                            rota.nome,
-                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Text('Motorista: ${rota.motoristaNome}', style: const TextStyle(fontSize: 15)),
-                      Text('Ruas: ${rota.ruas}', style: const TextStyle(fontSize: 14, color: Colors.grey)),
-                      Text('Horário Previsto: ${rota.horario}', style: const TextStyle(fontSize: 14, color: Colors.grey)),
-                      const SizedBox(height: 10),
-                    ],
-                  ),
-                ),
-              );
-            },
-            child: Container(
-              decoration: BoxDecoration(
-                color: const Color(0xFF1E9C49),
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.3),
-                    blurRadius: 6,
-                    offset: const Offset(0, 3),
-                  ),
-                ],
-              ),
-              child: const Icon(
-                Icons.local_shipping,
-                color: Colors.white,
-                size: 32,
-              ),
-            ),
+    final center = _locaisAtivos.isEmpty
+        ? const LatLng(-8.8828, -36.4967)
+        : LatLng((_locaisAtivos.first['latitude'] as num).toDouble(), (_locaisAtivos.first['longitude'] as num).toDouble());
+    final markers = _locaisAtivos.map((item) => Marker(
+      width: 150, height: 72,
+      point: LatLng((item['latitude'] as num).toDouble(), (item['longitude'] as num).toDouble()),
+      child: Tooltip(
+        message: '${item['route_name']} • ${item['driver_name']}',
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.local_shipping, color: Color(0xFF006B4F), size: 36),
+          Container(
+            constraints: const BoxConstraints(maxWidth: 145),
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(5)),
+            child: Text('${item['driver_name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
           ),
-        ),
-      );
-    }
-
-    return Stack(
-      children: [
-        FlutterMap(
-          options: MapOptions(
-            initialCenter: _coordenadaGaranhuns,
-            initialZoom: 14.0,
-          ),
-          children: [
-            TileLayer(
-              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-              userAgentPackageName: 'com.example.coleta_de_lixo',
-            ),
-            MarkerLayer(markers: marcadoresCaminhoes),
-          ],
-        ),
-        if (listaRotasGlobais.isEmpty)
-          Positioned(
-            top: 16,
-            left: 16,
-            right: 16,
-            child: Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(10),
-                boxShadow: [
-                  BoxShadow(color: Colors.black12, blurRadius: 4),
-                ],
-              ),
-              child: const Text(
-                'Cadastre uma Rota e atribua a um Motorista para ver o caminhão no mapa de Garanhuns!',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontWeight: FontWeight.bold, color: Colors.black87),
-              ),
-            ),
-          ),
-      ],
-    );
+        ]),
+      ),
+    )).toList();
+    final lines = _percursosAtivos.values
+        .where((points) => points.length > 1)
+        .map((points) => Polyline(points: points, strokeWidth: 4, color: const Color(0xFF1E9C49)))
+        .toList();
+    return Stack(children: [
+      FlutterMap(options: MapOptions(initialCenter: center, initialZoom: 14), children: [
+        TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', userAgentPackageName: 'com.example.coleta_de_lixo'),
+        if (lines.isNotEmpty) PolylineLayer(polylines: lines),
+        MarkerLayer(markers: markers),
+      ]),
+      Positioned(top: 12, left: 12, right: 12, child: Card(child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(children: [
+          Expanded(child: Text(_locaisAtivos.isEmpty ? 'Nenhum motorista est\u00e1 compartilhando localiza\u00e7\u00e3o neste momento.' : '${_locaisAtivos.length} coleta(s) em andamento', style: const TextStyle(fontWeight: FontWeight.w600))),
+          IconButton(onPressed: _atualizarLocalizacoes, icon: const Icon(Icons.refresh, color: Color(0xFF006B4F)), tooltip: 'Atualizar mapa'),
+        ]),
+      ))),
+    ]);
   }
+
 }

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'special_collection_success_page.dart';
 class SpecialCollectionSuccessPage extends StatelessWidget {
   const SpecialCollectionSuccessPage({super.key});
 

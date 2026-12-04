@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../services/storage_service.dart';
+import '../services/api_client.dart';
 
 class SpecialCollectionController {
   // Controllers dos campos de texto
@@ -16,7 +16,18 @@ class SpecialCollectionController {
 
   // Carrega o histórico
   Future<void> carregarHistorico() async {
-    historico = await StorageService.carregarHistorico();
+    final pedidos = await ApiClient.instance.specialRequests();
+    historico = pedidos.map((item) => <String, String>{
+      'id': '${item['id']}',
+      'descricao': '${item['description'] ?? ''}',
+      'endereco': '${item['address'] ?? ''}',
+      'nome': '${item['citizen_name'] ?? ''}',
+      'telefone': '${item['phone'] ?? ''}',
+      'data': '${item['created_at'] ?? ''}',
+      'imagem': '${item['image_data'] ?? ''}',
+      'status': '${item['status'] ?? ''}',
+      'resposta': '${item['response'] ?? ''}',
+    }).toList();
   }
 
   // Salva uma nova solicitação
@@ -25,12 +36,10 @@ class SpecialCollectionController {
       return false;
     }
 
-    await StorageService.salvarSolicitacao(
+    await ApiClient.instance.createSpecialRequest(
       descricao: descricaoController.text,
       endereco: enderecoController.text,
-      nome: nomeController.text,
-      telefone: telefoneController.text,
-      imagemBase64: imagemBase64,
+      imagem: imagemBase64 ?? '',
     );
 
     limparCampos();
@@ -40,13 +49,16 @@ class SpecialCollectionController {
 
   // Atualiza um registro do histórico
   Future<void> atualizarSolicitacao(int index, Map<String, String> dadosAtualizados) async {
-    await StorageService.atualizarSolicitacao(index, dadosAtualizados);
+    final id = int.parse(historico[index]['id']!);
+    await ApiClient.instance.updateSpecialRequest(
+      id, dadosAtualizados['descricao'] ?? '', dadosAtualizados['endereco'] ?? '', dadosAtualizados['imagem'] ?? '',
+    );
     await carregarHistorico();
   }
 
   // Apaga um item do histórico
   Future<void> deletarSolicitacao(int index) async {
-    await StorageService.deletarSolicitacao(index);
+    await ApiClient.instance.deleteSpecialRequest(int.parse(historico[index]['id']!));
     await carregarHistorico();
   }
 

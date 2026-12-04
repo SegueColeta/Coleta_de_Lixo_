@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../models/app_state.dart';
+import '../../services/api_client.dart';
 
 class CalendarPage extends StatefulWidget {
   const CalendarPage({super.key});
@@ -17,6 +18,8 @@ enum TipoColetaDia {
 class _CalendarPageState extends State<CalendarPage> {
   late DateTime _mesAtual;
   late DateTime _diaSelecionado;
+  bool _carregandoRotas = true;
+  String? _erroRotas;
 
   @override
   void initState() {
@@ -24,6 +27,29 @@ class _CalendarPageState extends State<CalendarPage> {
     final hoje = DateTime.now();
     _mesAtual = DateTime(hoje.year, hoje.month, 1);
     _diaSelecionado = DateTime(hoje.year, hoje.month, hoje.day);
+    _carregarRotas();
+  }
+
+  Future<void> _carregarRotas() async {
+    try {
+      final data = await ApiClient.instance.routes();
+      if (!mounted) return;
+      setState(() {
+        listaRotasGlobais = data.map((item) {
+          final driverId = '${item['motorista_id'] ?? ''}';
+          return Rota(
+            id: '${item['id']}', nome: '${item['nome']}',
+            ruas: (item['ruas'] as List).join(', '), horario: '${item['horario']}',
+            motoristaNome: '', motoristaCpf: driverId,
+            bairro: '${item['bairro'] ?? ''}', diasSemana: List<int>.from(item['dias_semana'] ?? const []),
+          );
+        }).toList();
+        _carregandoRotas = false;
+        _erroRotas = null;
+      });
+    } catch (error) {
+      if (mounted) setState(() { _carregandoRotas = false; _erroRotas = error.toString(); });
+    }
   }
 
   String _normalizarTexto(String texto) {
@@ -40,7 +66,7 @@ class _CalendarPageState extends State<CalendarPage> {
   bool _rotaAtendeUsuario(Rota rota, String enderecoUsuario) {
     if (enderecoUsuario.trim().isEmpty) return false;
     final enderecoNorm = _normalizarTexto(enderecoUsuario);
-    final ruasNorm = _normalizarTexto(rota.ruas);
+    final ruasNorm = _normalizarTexto('${rota.ruas} ${rota.bairro}');
 
     final palavrasUsuario = enderecoNorm
         .split(RegExp(r'[\s,-]+'))
@@ -71,6 +97,10 @@ class _CalendarPageState extends State<CalendarPage> {
           }
         }
       } else {
+        if (rota.diasSemana.contains(dia.weekday)) {
+          if (_rotaAtendeUsuario(rota, enderecoUser)) return TipoColetaDia.ruaUsuario;
+          temOutraRua = true;
+        }
         // 2. Checagem por Dia da Semana em Texto (compatibilidade)
         final horarioLower = _normalizarTexto(rota.horario);
         final ruasLower = _normalizarTexto(rota.ruas);
@@ -93,7 +123,6 @@ class _CalendarPageState extends State<CalendarPage> {
 
   List<Rota> _obterRotasDoDia(DateTime dia) {
     List<Rota> rotas = [];
-    final enderecoUser = usuarioLogadoGlobal?.endereco ?? '';
 
     for (var rota in listaRotasGlobais) {
       if (rota.dataExata != null) {
@@ -103,6 +132,7 @@ class _CalendarPageState extends State<CalendarPage> {
           rotas.add(rota);
         }
       } else {
+        if (rota.diasSemana.contains(dia.weekday) && !rotas.contains(rota)) rotas.add(rota);
         final horarioLower = _normalizarTexto(rota.horario);
         final ruasLower = _normalizarTexto(rota.ruas);
         final combinacaoTexto = '$horarioLower $ruasLower';
@@ -133,10 +163,14 @@ class _CalendarPageState extends State<CalendarPage> {
         iconTheme: const IconThemeData(color: Colors.white),
         elevation: 0,
       ),
-      body: SingleChildScrollView(
+      body: _carregandoRotas
+          ? const Center(child: CircularProgressIndicator(color: Color(0xFF006B4F)))
+          : SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 12.0),
         child: Column(
           children: [
+            if (_erroRotas != null)
+              Padding(padding: const EdgeInsets.only(bottom: 12), child: Row(children: [Expanded(child: Text(_erroRotas!, style: const TextStyle(color: Colors.red))), TextButton(onPressed: _carregarRotas, child: const Text('TENTAR'))])),
             // Controle Mês
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
