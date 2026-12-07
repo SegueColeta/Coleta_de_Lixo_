@@ -34,6 +34,7 @@ class _AdminPageState extends State<AdminPage> {
 
   List<Map<String, dynamic>> _locaisAtivos = [];
   final Map<int, List<LatLng>> _percursosAtivos = {};
+  final MapController _mapAcompanhamentoController = MapController();
   Timer? _timerLocalizacao;
 
   @override
@@ -72,6 +73,7 @@ class _AdminPageState extends State<AdminPage> {
       final locations = await ApiClient.instance.activeTruckLocations();
       final histories = await Future.wait(locations.map((item) => ApiClient.instance.locationHistory(item['run_id'] as int)));
       if (!mounted) return;
+      final shouldCenter = _locaisAtivos.isEmpty && locations.isNotEmpty;
       setState(() {
         _locaisAtivos = locations;
         _percursosAtivos
@@ -81,6 +83,10 @@ class _AdminPageState extends State<AdminPage> {
             return MapEntry(locations[index]['run_id'] as int, points);
           }));
       });
+      if (shouldCenter) {
+        final first = locations.first;
+        _mapAcompanhamentoController.move(LatLng((first['latitude'] as num).toDouble(), (first['longitude'] as num).toDouble()), 15);
+      }
     } catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
     }
@@ -714,7 +720,7 @@ class _AdminPageState extends State<AdminPage> {
         .map((points) => Polyline(points: points, strokeWidth: 4, color: const Color(0xFF1E9C49)))
         .toList();
     return Stack(children: [
-      FlutterMap(options: MapOptions(initialCenter: center, initialZoom: 14), children: [
+      FlutterMap(mapController: _mapAcompanhamentoController, options: MapOptions(initialCenter: center, initialZoom: 14), children: [
         TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', userAgentPackageName: 'com.example.coleta_de_lixo'),
         if (lines.isNotEmpty) PolylineLayer(polylines: lines),
         MarkerLayer(markers: markers),

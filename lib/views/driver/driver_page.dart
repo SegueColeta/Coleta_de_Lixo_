@@ -16,6 +16,7 @@ class _DriverPageState extends State<DriverPage> {
   List<Map<String, dynamic>> _routes = [];
   Map<String, dynamic>? _activeRun;
   LatLng? _position;
+  final MapController _mapController = MapController();
   final List<LatLng> _track = [];
   StreamSubscription<Position>? _positionSubscription;
   bool _loading = true;
@@ -56,18 +57,31 @@ class _DriverPageState extends State<DriverPage> {
       _showError('Permita o acesso à localização para rastrear a coleta.');
       return;
     }
+    try {
+      final current = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high));
+      await _publishPosition(runId, current);
+    } catch (error) {
+      debugPrint('Falha ao obter posição inicial: $error');
+    }
     await _positionSubscription?.cancel();
     const settings = LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: 20);
     _positionSubscription = Geolocator.getPositionStream(locationSettings: settings).listen((position) async {
-      final point = LatLng(position.latitude, position.longitude);
-      if (mounted) setState(() {
+      await _publishPosition(runId, position);
+    });
+  }
+
+  Future<void> _publishPosition(int runId, Position position) async {
+    final point = LatLng(position.latitude, position.longitude);
+    if (mounted) {
+      setState(() {
         _position = point;
         _track.add(point);
         if (_track.length > 500) _track.removeAt(0);
       });
-      try { await ApiClient.instance.recordLocation(runId, position.latitude, position.longitude); }
-      catch (error) { debugPrint('Falha ao salvar localização: $error'); }
-    });
+      _mapController.move(point, 16);
+    }
+    try { await ApiClient.instance.recordLocation(runId, position.latitude, position.longitude); }
+    catch (error) { debugPrint('Falha ao salvar localização: $error'); }
   }
 
   Future<void> _finish() async {
@@ -95,7 +109,7 @@ class _DriverPageState extends State<DriverPage> {
       body: _loading ? const Center(child: CircularProgressIndicator(color: Color(0xFF006B4F))) : Column(children: [
         Card(margin: const EdgeInsets.all(12), child: ListTile(leading: const Icon(Icons.local_shipping, color: Color(0xFF006B4F), size: 36), title: Text(driver?.nome ?? 'Motorista'), subtitle: Text('Veículo: ${driver?.caminhao ?? "Não informado"}'))),
         if (_error != null) Padding(padding: const EdgeInsets.all(8), child: Text(_error!, style: const TextStyle(color: Colors.red))),
-        if (_position != null) SizedBox(height: 210, child: FlutterMap(options: MapOptions(initialCenter: _position!, initialZoom: 15), children: [
+        if (_position != null) SizedBox(height: 210, child: FlutterMap(mapController: _mapController, options: MapOptions(initialCenter: _position!, initialZoom: 16), children: [
           TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', userAgentPackageName: 'com.example.coleta_de_lixo'),
           if (_track.length > 1) PolylineLayer(polylines: [Polyline(points: _track, strokeWidth: 4, color: const Color(0xFF006B4F))]),
           MarkerLayer(markers: [Marker(point: _position!, width: 44, height: 44, child: const Icon(Icons.local_shipping, color: Color(0xFF006B4F), size: 36))]),

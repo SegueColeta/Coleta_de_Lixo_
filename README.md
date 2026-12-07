@@ -4,6 +4,8 @@ Aplicativo Flutter e API FastAPI para organizar as coletas municipais.
 
 ## Iniciar a API no Windows
 
+Para iniciar com um clique duplo, execute `iniciar.bat` na pasta do projeto. Na primeira vez, ele cria `.venv`, instala as dependências e inicia a API. O administrador inicial de desenvolvimento é `admin@seguecoleta.local`, senha `Admin123!`.
+
 Na pasta do projeto, abra o PowerShell e execute:
 
 ```powershell
@@ -16,7 +18,9 @@ $env:SEGUE_TOKEN_SECRET = "troque-por-um-segredo-longo-e-aleatorio"
 uvicorn api.main:app --host 0.0.0.0 --port 8000
 ```
 
-Abra `http://127.0.0.1:8000/docs` para consultar a documentação da API. A primeira execução cria o banco SQLite em `api/segue_coleta.db` e o administrador inicial informado nas variáveis de ambiente. Guarde as credenciais fora do código.
+Abra `http://127.0.0.1:8000/docs` para consultar a documentação da API. A primeira execução cria o banco SQLite em `api/segue_coleta.db` e o administrador inicial informado nas variáveis de ambiente. As tabelas incluem usuários, rotas, percursos, posições GPS, pedidos especiais e notificações. O arquivo do banco é ignorado pelo Git.
+
+O login de desenvolvimento criado por `iniciar.bat` deve ser trocado antes de qualquer uso fora da máquina local. Se o banco já existir sem esse administrador, o script não cria outro automaticamente.
 
 ## Conectar o aplicativo
 
