@@ -33,11 +33,6 @@ migrate_working_dir/
 /build/
 /coverage/
 /.venv/
-/api/.env
-/api/*.db
-/api/*.db-wal
-/api/*.db-shm
-/api/server.*.log
 
 # Symbolication related
 app.*.symbols
