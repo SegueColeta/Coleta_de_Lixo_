@@ -17,7 +17,7 @@ class ApiClient {
 
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://10.0.2.2:8000',
+    defaultValue: 'https://api-indol-five-31.vercel.app',
   );
   static const String _tokenKey = 'api_access_token';
   static const String _userKey = 'api_user_cache';
@@ -35,7 +35,7 @@ class ApiClient {
   }
 
   Future<dynamic> _request(String method, String path, {Object? body, bool authenticated = true}) async {
-    final uri = Uri.parse('$baseUrl$path');
+    final uri = baseUrl.isEmpty ? Uri.base.resolve(path) : Uri.parse('$baseUrl$path');
     final headers = await _headers(authenticated: authenticated);
     late http.Response response;
     try {
@@ -71,10 +71,14 @@ class ApiClient {
     return Map<String, dynamic>.from(result['usuario']);
   }
 
-  Future<Map<String, dynamic>> login(String email, String senha) async {
+  Future<Map<String, dynamic>> login(String email, String senha, {String? expectedType}) async {
     final result = Map<String, dynamic>.from(await _request('POST', '/auth/login', authenticated: false, body: {'email': email, 'senha': senha}));
+    final user = Map<String, dynamic>.from(result['usuario']);
+    if (expectedType != null && user['tipo'] != expectedType) {
+      throw const ApiException('Este acesso não corresponde ao perfil selecionado.');
+    }
     await _saveSession(result);
-    return Map<String, dynamic>.from(result['usuario']);
+    return user;
   }
 
   Future<void> _saveSession(Map<String, dynamic> result) async {

@@ -64,7 +64,7 @@ class _DriverPageState extends State<DriverPage> {
       debugPrint('Falha ao obter posição inicial: $error');
     }
     await _positionSubscription?.cancel();
-    const settings = LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: 20);
+    const settings = LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: 5);
     _positionSubscription = Geolocator.getPositionStream(locationSettings: settings).listen((position) async {
       await _publishPosition(runId, position);
     });
@@ -97,6 +97,33 @@ class _DriverPageState extends State<DriverPage> {
 
   void _showError(Object error) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString()))); }
 
+  Future<void> _openProfile() async {
+    final account = await ApiClient.instance.currentUser();
+    if (!mounted || account == null) return;
+    final shouldLogout = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Meu perfil'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(account['nome'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          Text(account['email'] ?? ''),
+          Text('Veículo: ${account['caminhao'] ?? 'Não informado'}'),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('FECHAR')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('SAIR DA CONTA')),
+        ],
+      ),
+    );
+    if (shouldLogout == true) {
+      await _positionSubscription?.cancel();
+      await ApiClient.instance.logout();
+      motoristaLogadoGlobal = null;
+      if (mounted) Navigator.pop(context);
+    }
+  }
+
   @override
   void dispose() { _positionSubscription?.cancel(); super.dispose(); }
 
@@ -105,7 +132,7 @@ class _DriverPageState extends State<DriverPage> {
     final driver = motoristaLogadoGlobal;
     return Scaffold(
       appBar: AppBar(title: const Text('Painel do motorista'), backgroundColor: const Color(0xFF006B4F), foregroundColor: Colors.white,
-        actions: [IconButton(icon: const Icon(Icons.logout), onPressed: () async { await _positionSubscription?.cancel(); await ApiClient.instance.logout(); motoristaLogadoGlobal = null; if (mounted) Navigator.pop(context); })]),
+        actions: [IconButton(icon: const Icon(Icons.account_circle_outlined), tooltip: 'Meu perfil', onPressed: _openProfile)]),
       body: _loading ? const Center(child: CircularProgressIndicator(color: Color(0xFF006B4F))) : Column(children: [
         Card(margin: const EdgeInsets.all(12), child: ListTile(leading: const Icon(Icons.local_shipping, color: Color(0xFF006B4F), size: 36), title: Text(driver?.nome ?? 'Motorista'), subtitle: Text('Veículo: ${driver?.caminhao ?? "Não informado"}'))),
         if (_error != null) Padding(padding: const EdgeInsets.all(8), child: Text(_error!, style: const TextStyle(color: Colors.red))),

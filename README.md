@@ -31,4 +31,8 @@ flutter run --dart-define=API_BASE_URL=http://127.0.0.1:8000
 - Início e finalização de percursos com histórico de posições GPS.
 - Solicitações de coletas especiais e notificações.
 
+## Painel administrativo
+
+A administração foi separada do app e fica no site React da pasta `Site`. Na primeira execução, abra essa pasta no VS Code e rode `npm install`; depois inicie com `npm run dev`. O terminal imprime o endereço para abrir no navegador. O site usa a mesma API e as mesmas contas do app.
+
 O rastreamento GPS é enviado enquanto o painel do motorista está aberto e a coleta está ativa. Localização em segundo plano ainda não está ativada.

@@ -4,7 +4,6 @@ import 'package:http/http.dart' as http;
 
 import '../../models/app_state.dart';
 import '../../services/api_client.dart';
-import '../admin/admin_page.dart';
 import '../calendar/calendar_page.dart';
 import '../driver/driver_page.dart';
 import '../notification/notification_page.dart';
@@ -28,7 +27,16 @@ class _HomePageState extends State<HomePage> {
   Future<void> _restaurarSessao() async {
     try {
       final conta = await ApiClient.instance.currentUser();
-      if (!mounted || conta == null || conta['tipo'] != 'usuario') return;
+      if (!mounted || conta == null) return;
+      if (conta['tipo'] == 'motorista') {
+        motoristaLogadoGlobal = Motorista(
+          nome: conta['nome'] ?? '', cpf: conta['email'] ?? '',
+          caminhao: conta['caminhao'] ?? '', senha: '',
+        );
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const DriverPage()));
+        return;
+      }
+      if (conta['tipo'] != 'usuario') return;
       setState(() => usuarioLogadoGlobal = UsuarioCidadao(
         nome: conta['nome'] ?? '', email: conta['email'] ?? '',
         endereco: conta['endereco'] ?? '', telefone: conta['telefone'] ?? '',
@@ -418,8 +426,7 @@ class _HomePageState extends State<HomePage> {
                                     ),
                                     onPressed: () async {
                                       try {
-                                        final conta = await ApiClient.instance.login(emailCtrl.text.trim(), senhaCtrl.text);
-                                        if (conta['tipo'] != 'usuario') throw const ApiException('Use o acesso correspondente ao seu perfil.');
+                                        final conta = await ApiClient.instance.login(emailCtrl.text.trim(), senhaCtrl.text, expectedType: 'usuario');
                                         if (!context.mounted) return;
                                         setState(() => usuarioLogadoGlobal = UsuarioCidadao(
                                           nome: conta['nome'] ?? '', email: conta['email'] ?? '',
@@ -455,16 +462,15 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  // Modal de Acesso Restrito (ADM / Motorista)
+  // A administração é acessada pelo site; o app autentica apenas motoristas aqui.
   void _exibirModalLogin(BuildContext context) {
     final cpfController = TextEditingController();
     final senhaController = TextEditingController();
-    int perfilSelecionado = 0;
 
     showDialog(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setModalState) {
+        builder: (context, _) {
           return Dialog(
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(20),
@@ -494,54 +500,11 @@ class _HomePageState extends State<HomePage> {
                       ],
                     ),
                     const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: ChoiceChip(
-                            label: const Center(child: Text('Motorista')),
-                            selected: perfilSelecionado == 0,
-                            selectedColor: const Color(0xFF006B4F),
-                            labelStyle: TextStyle(
-                              color: perfilSelecionado == 0
-                                  ? Colors.white
-                                  : Colors.black,
-                              fontWeight: FontWeight.bold,
-                            ),
-                            onSelected: (selected) {
-                              if (selected) {
-                                setModalState(() => perfilSelecionado = 0);
-                              }
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: ChoiceChip(
-                            label: const Center(child: Text('ADM')),
-                            selected: perfilSelecionado == 1,
-                            selectedColor: const Color(0xFF006B4F),
-                            labelStyle: TextStyle(
-                              color: perfilSelecionado == 1
-                                  ? Colors.white
-                                  : Colors.black,
-                              fontWeight: FontWeight.bold,
-                            ),
-                            onSelected: (selected) {
-                              if (selected) {
-                                setModalState(() => perfilSelecionado = 1);
-                              }
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
                     const SizedBox(height: 20),
                     TextField(
                       controller: cpfController,
-                      decoration: InputDecoration(
-                        labelText: perfilSelecionado == 0
-                            ? 'CPF do Motorista'
-                            : 'E-mail do ADM',
+                      decoration: const InputDecoration(
+                        labelText: 'E-mail ou CPF do motorista',
                         border: const OutlineInputBorder(),
                         isDense: true,
                         prefixIcon: const Icon(Icons.person_outline),
@@ -569,18 +532,15 @@ class _HomePageState extends State<HomePage> {
                       ),
                       onPressed: () async {
                         try {
-                          final conta = await ApiClient.instance.login(cpfController.text.trim(), senhaController.text);
+                          final conta = await ApiClient.instance.login(cpfController.text.trim(), senhaController.text, expectedType: 'motorista');
                           if (!context.mounted) return;
-                          if (perfilSelecionado == 0 && conta['tipo'] == 'motorista') {
+                          if (conta['tipo'] == 'motorista') {
                             motoristaLogadoGlobal = Motorista(
                               nome: conta['nome'] ?? '', cpf: cpfController.text.trim(),
                               caminhao: conta['caminhao'] ?? '', senha: '',
                             );
                             Navigator.pop(context);
                             Navigator.push(context, MaterialPageRoute(builder: (_) => const DriverPage()));
-                          } else if (perfilSelecionado == 1 && conta['tipo'] == 'adm') {
-                            Navigator.pop(context);
-                            Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminPage()));
                           } else {
                             throw const ApiException('Este acesso n\u00e3o corresponde ao perfil selecionado.');
                           }
@@ -588,10 +548,8 @@ class _HomePageState extends State<HomePage> {
                           if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
                         }
                       },
-                      child: Text(
-                        perfilSelecionado == 0
-                            ? 'ENTRAR COMO MOTORISTA'
-                            : 'ENTRAR COMO ADM',
+                      child: const Text(
+                        'ENTRAR COMO MOTORISTA',
                         style: const TextStyle(
                           color: Colors.white,
                           fontWeight: FontWeight.bold,

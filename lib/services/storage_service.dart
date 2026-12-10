@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Enumeração para tipar os perfis do sistema
-enum TipoUsuario { usuario, motorista, adm }
+enum TipoUsuario { usuario, motorista }
 
 class StorageService {
   // Chaves do SharedPreferences
@@ -15,7 +15,7 @@ class StorageService {
   //  SEÇÃO 1: GESTÃO DE USUÁRIOS E AUTENTICAÇÃO
   // ==========================================
 
-  /// Cadastra um novo usuário, motorista ou administrador
+  /// Cadastra um usuário ou motorista local.
   static Future<bool> cadastrarUsuario({
     required String nome,
     required String email,
@@ -40,7 +40,7 @@ class StorageService {
         'nome': nome,
         'email': email,
         'senha': senha,
-        'tipo': tipo.name, // 'usuario', 'motorista' ou 'adm'
+        'tipo': tipo.name,
         'telefone': telefone ?? '',
         'cnh': cnh ?? '',
         'dataCriacao': DateTime.now().toString(),
