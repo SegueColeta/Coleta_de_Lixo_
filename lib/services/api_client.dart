@@ -60,12 +60,12 @@ class ApiClient {
       throw ApiException(message, response.statusCode);
     }
     if (response.statusCode == 204 || response.body.isEmpty) return null;
-    return jsonDecode(response.body);
+    return jsonDecode(utf8.decode(response.bodyBytes));
   }
 
-  Future<Map<String, dynamic>> register({required String nome, required String email, required String senha, String cpf = '', String telefone = '', String endereco = ''}) async {
+  Future<Map<String, dynamic>> register({required String nome, required String email, required String senha, String cpf = '', String telefone = '', String endereco = '', String cep = '', String numero = ''}) async {
     final result = Map<String, dynamic>.from(await _request('POST', '/auth/register', authenticated: false, body: {
-      'nome': nome, 'email': email, 'cpf': cpf, 'senha': senha, 'telefone': telefone, 'endereco': endereco,
+      'nome': nome, 'email': email, 'cpf': cpf, 'senha': senha, 'telefone': telefone, 'endereco': endereco, 'cep': cep, 'numero': numero,
     }));
     await _saveSession(result);
     return Map<String, dynamic>.from(result['usuario']);

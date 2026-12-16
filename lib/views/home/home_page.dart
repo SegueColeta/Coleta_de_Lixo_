@@ -8,7 +8,7 @@ import '../calendar/calendar_page.dart';
 import '../driver/driver_page.dart';
 import '../notification/notification_page.dart';
 import '../special_collection/special_collection_page.dart';
-import '../support/support_page.dart';
+import '../profile/profile_page.dart';
 import '../truck/truck_page.dart';
 
 class HomePage extends StatefulWidget {
@@ -30,79 +30,51 @@ class _HomePageState extends State<HomePage> {
       final conta = await ApiClient.instance.currentUser();
       if (!mounted || conta == null) return;
       if (conta['tipo'] == 'motorista') {
-        motoristaLogadoGlobal = Motorista(
+        setState(() => motoristaLogadoGlobal = Motorista(
           nome: conta['nome'] ?? '', cpf: conta['cpf'] ?? '',
           caminhao: conta['caminhao'] ?? '', senha: '', email: conta['email'] ?? '',
           telefone: conta['telefone'] ?? '', endereco: conta['endereco'] ?? '',
-        );
-        Navigator.push(context, MaterialPageRoute(builder: (_) => const DriverPage()));
+          cep: conta['cep'] ?? '', numero: conta['numero'] ?? '',
+        ));
         return;
       }
       if (conta['tipo'] != 'usuario') return;
       setState(() => usuarioLogadoGlobal = UsuarioCidadao(
         nome: conta['nome'] ?? '', email: conta['email'] ?? '', cpf: conta['cpf'] ?? '',
-        endereco: conta['endereco'] ?? '', telefone: conta['telefone'] ?? '',
+        endereco: conta['endereco'] ?? '', telefone: conta['telefone'] ?? '', cep: conta['cep'] ?? '', numero: conta['numero'] ?? '',
       ));
     } catch (_) {}
   }
 
   Future<void> _abrirPerfil() async {
-    Map<String, dynamic>? conta;
-    try { conta = await ApiClient.instance.currentUser(refresh: true); } catch (_) {}
-    if (conta == null || !mounted) return;
-    final nome = TextEditingController(text: conta['nome']);
-    final email = TextEditingController(text: conta['email']);
-    final cpf = TextEditingController(text: conta['cpf']);
-    final endereco = TextEditingController(text: conta['endereco']);
-    final telefone = TextEditingController(text: conta['telefone']);
-    final senha = TextEditingController();
-    var abrirSuporte = false;
-    final sair = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      title: const Text('Meu perfil'),
-      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        TextField(controller: nome, decoration: const InputDecoration(labelText: 'Nome')),
-        TextField(controller: email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'E-mail')),
-        TextField(controller: cpf, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'CPF')),
-        TextField(controller: telefone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Telefone')),
-        TextField(controller: senha, obscureText: true, decoration: const InputDecoration(labelText: 'Senha')),
-        TextField(controller: endereco, decoration: const InputDecoration(labelText: 'Endereço')),
-      ])),
-      actions: [
-        TextButton(onPressed: () { abrirSuporte = true; Navigator.pop(context); }, child: const Text('SUPORTE')),
-        TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('SAIR DA CONTA')),
-        ElevatedButton(onPressed: () => Navigator.pop(context, false), child: const Text('SALVAR')),
-      ],
+    final conta = await ApiClient.instance.currentUser(refresh: true);
+    if (!mounted || conta == null) return;
+    await Navigator.push(context, MaterialPageRoute(
+      builder: (_) => ProfilePage(isDriver: conta['tipo'] == 'motorista'),
     ));
-    if (abrirSuporte && mounted) {
-      await Navigator.push(context, MaterialPageRoute(builder: (_) => const SupportPage()));
-    } else if (sair == true) {
-      await ApiClient.instance.logout();
-      if (mounted) setState(() => usuarioLogadoGlobal = null);
-    } else if (sair == false) {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _abrirPainelMotorista() async {
+    if (motoristaLogadoGlobal == null) {
       try {
-        final values = <String, dynamic>{
-          'nome': nome.text.trim(),
-          'email': email.text.trim(),
-          'cpf': cpf.text.replaceAll(RegExp(r'\D'), ''),
-          'endereco': endereco.text.trim(),
-          'telefone': telefone.text.trim(),
-        };
-        if (senha.text.trim().isNotEmpty) values['senha'] = senha.text.trim();
-        await ApiClient.instance.updateProfile(values);
-        if (mounted) {
-          setState(() => usuarioLogadoGlobal = UsuarioCidadao(
-            nome: nome.text.trim(),
-            email: email.text.trim(),
-            cpf: cpf.text.replaceAll(RegExp(r'\D'), ''),
-            endereco: endereco.text.trim(),
-            telefone: telefone.text.trim(),
-          ));
+        final conta = await ApiClient.instance.currentUser();
+        if (conta != null && conta['tipo'] == 'motorista') {
+          motoristaLogadoGlobal = Motorista(
+            nome: conta['nome'] ?? '', cpf: conta['cpf'] ?? '',
+            caminhao: conta['caminhao'] ?? '', senha: '', email: conta['email'] ?? '',
+            telefone: conta['telefone'] ?? '', endereco: conta['endereco'] ?? '',
+            cep: conta['cep'] ?? '', numero: conta['numero'] ?? '',
+          );
         }
-      } catch (error) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
-      }
+      } catch (_) {}
     }
-    nome.dispose(); email.dispose(); cpf.dispose(); endereco.dispose(); telefone.dispose(); senha.dispose();
+    if (!mounted) return;
+    if (motoristaLogadoGlobal != null) {
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => const DriverPage()));
+    } else {
+      _exibirModalLogin(context);
+    }
   }
 
   // Modal de Cadastro e Login do Cidadão
@@ -366,8 +338,6 @@ class _HomePageState extends State<HomePage> {
                                           cpfCtrl.text.replaceAll(RegExp(r'\D'), '').length == 11 &&
                                           logradouroCtrl.text.isNotEmpty &&
                                           senhaCtrl.text.isNotEmpty) {
-                                        final enderecoFormatado =
-                                            '${logradouroCtrl.text.trim()}, ${numeroCtrl.text.trim()} - ${bairroCtrl.text.trim()}';
                                         try {
                                           await ApiClient.instance.register(
                                             nome: nomeCtrl.text.trim(),
@@ -375,7 +345,9 @@ class _HomePageState extends State<HomePage> {
                                             cpf: cpfCtrl.text.replaceAll(RegExp(r'\D'), ''),
                                             senha: senhaCtrl.text,
                                             telefone: telefoneCtrl.text.trim(),
-                                            endereco: enderecoFormatado,
+                                            endereco: '${logradouroCtrl.text.trim()} - ${bairroCtrl.text.trim()}',
+                                            cep: cepCtrl.text.replaceAll(RegExp(r'\D'), ''),
+                                            numero: numeroCtrl.text.trim(),
                                           );
                                         } catch (error) {
                                           if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
@@ -387,8 +359,10 @@ class _HomePageState extends State<HomePage> {
                                             nome: nomeCtrl.text.trim(),
                                             email: emailCtrl.text.trim(),
                                             cpf: cpfCtrl.text.replaceAll(RegExp(r'\D'), ''),
-                                            endereco: enderecoFormatado,
+                                            endereco: '${logradouroCtrl.text.trim()} - ${bairroCtrl.text.trim()}',
                                             telefone: telefoneCtrl.text.trim(),
+                                            cep: cepCtrl.text.replaceAll(RegExp(r'\D'), ''),
+                                            numero: numeroCtrl.text.trim(),
                                           );
                                         });
                                         Navigator.pop(context);
@@ -450,8 +424,9 @@ class _HomePageState extends State<HomePage> {
                                         final conta = await ApiClient.instance.login(emailCtrl.text.trim(), senhaCtrl.text, expectedType: 'usuario');
                                         if (!context.mounted) return;
                                         setState(() => usuarioLogadoGlobal = UsuarioCidadao(
-                                          nome: conta['nome'] ?? '', email: conta['email'] ?? '',
+                                          nome: conta['nome'] ?? '', email: conta['email'] ?? '', cpf: conta['cpf'] ?? '',
                                           endereco: conta['endereco'] ?? '', telefone: conta['telefone'] ?? '',
+                                          cep: conta['cep'] ?? '', numero: conta['numero'] ?? '',
                                         ));
                                         Navigator.pop(context);
                                       } catch (error) {
@@ -485,6 +460,7 @@ class _HomePageState extends State<HomePage> {
 
   // A administração é acessada pelo site; o app autentica apenas motoristas aqui.
   void _exibirModalLogin(BuildContext context) {
+    final homeNavigator = Navigator.of(context);
     final cpfController = TextEditingController();
     final senhaController = TextEditingController();
 
@@ -560,9 +536,10 @@ class _HomePageState extends State<HomePage> {
                               nome: conta['nome'] ?? '', cpf: conta['cpf'] ?? cpfController.text.trim(),
                               caminhao: conta['caminhao'] ?? '', senha: '', email: conta['email'] ?? '',
                               telefone: conta['telefone'] ?? '', endereco: conta['endereco'] ?? '',
+                              cep: conta['cep'] ?? '', numero: conta['numero'] ?? '',
                             );
                             Navigator.pop(context);
-                            Navigator.push(context, MaterialPageRoute(builder: (_) => const DriverPage()));
+                            homeNavigator.push(MaterialPageRoute(builder: (_) => const DriverPage()));
                           } else {
                             throw const ApiException('Este acesso n\u00e3o corresponde ao perfil selecionado.');
                           }
@@ -623,13 +600,7 @@ class _HomePageState extends State<HomePage> {
                       size: 32,
                     ),
                     tooltip: motoristaLogadoGlobal == null ? 'Acesso do motorista' : 'Voltar ao perfil do motorista',
-                    onPressed: () {
-                      if (motoristaLogadoGlobal != null) {
-                        Navigator.push(context, MaterialPageRoute(builder: (_) => const DriverPage()));
-                      } else {
-                        _exibirModalLogin(context);
-                      }
-                    },
+                    onPressed: _abrirPainelMotorista,
                   ),
                 ],
               ),

@@ -5,7 +5,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import '../../models/app_state.dart';
 import '../../services/api_client.dart';
-import '../support/support_page.dart';
+import '../profile/profile_page.dart';
 
 class DriverPage extends StatefulWidget {
   const DriverPage({super.key});
@@ -128,68 +128,8 @@ class _DriverPageState extends State<DriverPage> {
 
   void _showError(Object error) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString()))); }
 
-  Future<void> _openProfile() async {
-    final account = await ApiClient.instance.currentUser(refresh: true);
-    if (!mounted || account == null) return;
-    final name = TextEditingController(text: account['nome'] ?? '');
-    final email = TextEditingController(text: account['email'] ?? '');
-    final cpf = TextEditingController(text: account['cpf'] ?? '');
-    final phone = TextEditingController(text: account['telefone'] ?? '');
-    final address = TextEditingController(text: account['endereco'] ?? '');
-    final vehicle = TextEditingController(text: account['caminhao'] ?? '');
-    final password = TextEditingController();
-    final result = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Meu perfil'),
-        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Text('Minhas rotas', style: TextStyle(fontWeight: FontWeight.bold)),
-          if (_routes.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('Nenhuma rota atribu?da.')),
-          ..._routes.map((route) => Card(margin: const EdgeInsets.symmetric(vertical: 4), child: ListTile(
-            dense: true,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-            leading: const Icon(Icons.alt_route, color: Color(0xFF006B4F)),
-            title: Text(route['nome']?.toString() ?? 'Rota'),
-            subtitle: Text(((route['ruas'] as List?) ?? const []).join(', ')),
-          ))),
-          const Divider(height: 20),
-          TextField(controller: name, decoration: const InputDecoration(labelText: 'Nome')),
-          TextField(controller: email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'E-mail')),
-          TextField(controller: cpf, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'CPF')),
-          TextField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Telefone')),
-          TextField(controller: address, decoration: const InputDecoration(labelText: 'Endere\u00e7o')),
-          TextField(controller: vehicle, decoration: const InputDecoration(labelText: 'Ve\u00edculo')),
-          TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'Nova senha (opcional)')),
-        ])),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, 'support'), child: const Text('SUPORTE')),
-          TextButton(onPressed: () => Navigator.pop(context, 'logout'), child: const Text('SAIR DA CONTA')),
-          TextButton(onPressed: () => Navigator.pop(context, 'close'), child: const Text('FECHAR')),
-          ElevatedButton(onPressed: () => Navigator.pop(context, 'save'), child: const Text('SALVAR')),
-        ],
-      ),
-    );
-    if (result == 'support' && mounted) {
-      await Navigator.push(context, MaterialPageRoute(builder: (_) => const SupportPage()));
-    } else if (result == 'save') {
-      try {
-        final values = <String, dynamic>{'nome': name.text.trim(), 'email': email.text.trim(), 'cpf': cpf.text.replaceAll(RegExp(r'\D'), ''), 'telefone': phone.text.trim(), 'endereco': address.text.trim(), 'caminhao': vehicle.text.trim()};
-        if (password.text.trim().isNotEmpty) values['senha'] = password.text.trim();
-        await ApiClient.instance.updateProfile(values);
-        motoristaLogadoGlobal = Motorista(nome: name.text.trim(), email: email.text.trim(), cpf: cpf.text.replaceAll(RegExp(r'\D'), ''), telefone: phone.text.trim(), endereco: address.text.trim(), caminhao: vehicle.text.trim(), senha: '');
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Perfil atualizado.')));
-      } catch (error) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
-      }
-    } else if (result == 'logout') {
-      await _positionSubscription?.cancel();
-      _matchTimer?.cancel();
-      _matchingRunId = null;
-      await ApiClient.instance.logout();
-      motoristaLogadoGlobal = null;
-      if (mounted) Navigator.pop(context);
-    }
-    name.dispose(); email.dispose(); cpf.dispose(); phone.dispose(); address.dispose(); vehicle.dispose(); password.dispose();
+  void _openProfile() {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfilePage(isDriver: true)));
   }
 
   @override

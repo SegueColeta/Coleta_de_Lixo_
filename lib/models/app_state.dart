@@ -5,11 +5,15 @@ class UsuarioCidadao {
   final String cpf;
   final String endereco;
   final String telefone;
+  final String cep;
+  final String numero;
 
   UsuarioCidadao({
     required this.nome,
     required this.email,
     this.cpf = '',
+    this.cep = '',
+    this.numero = '',
     required this.endereco,
     required this.telefone,
   });
@@ -33,9 +37,13 @@ class Motorista {
     this.email = '',
     this.telefone = '',
     this.endereco = '',
+    this.cep = '',
+    this.numero = '',
   });
   final String telefone;
   final String endereco;
+  final String cep;
+  final String numero;
 }
 
 // Modelo de Rota unificado
