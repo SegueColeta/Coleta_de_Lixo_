@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:flutter_image_compress/flutter_image_compress.dart';
 import '../../controllers/special_collection_controller.dart';
 
 class SpecialCollectionPage extends StatefulWidget {
@@ -39,7 +40,41 @@ class _SpecialCollectionPageState extends State<SpecialCollectionPage> {
     );
 
     if (pickedFile != null) {
-      final bytes = await pickedFile.readAsBytes();
+      const maxImageBytes = 5 * 1024 * 1024;
+      const maxUploadBytes = 3 * 1024 * 1024;
+      if (await pickedFile.length() > maxImageBytes) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('A foto deve ter no máximo 5 MB.')),
+          );
+        }
+        return;
+      }
+      final sourceBytes = await pickedFile.readAsBytes();
+      var bytes = await FlutterImageCompress.compressWithList(
+        sourceBytes,
+        minWidth: 1600,
+        minHeight: 1600,
+        quality: 75,
+        format: CompressFormat.jpeg,
+      );
+      if (bytes.length > maxUploadBytes) {
+        bytes = await FlutterImageCompress.compressWithList(
+          sourceBytes,
+          minWidth: 1280,
+          minHeight: 1280,
+          quality: 50,
+          format: CompressFormat.jpeg,
+        );
+      }
+      if (bytes.length > maxUploadBytes) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Não foi possível reduzir a foto para enviá-la. Escolha outra imagem de até 5 MB.')),
+          );
+        }
+        return;
+      }
       setState(() {
         _selectedImage = File(pickedFile.path);
         _controller.imagemBase64 = base64Encode(bytes);
@@ -389,7 +424,7 @@ class _SpecialCollectionPageState extends State<SpecialCollectionPage> {
                                     ),
                               const SizedBox(height: 12),
                               Text(
-                                _selectedImage != null ? 'Foto anexada (Toque para trocar)' : 'Anexar foto (opcional)',
+                                _selectedImage != null ? 'Foto anexada (máximo 5 MB; toque para trocar)' : 'Anexar foto (máximo 5 MB, opcional)',
                                 style: const TextStyle(color: Colors.black87, fontSize: 13, fontWeight: FontWeight.w500),
                               ),
                             ],

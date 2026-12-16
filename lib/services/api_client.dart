@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -143,6 +144,20 @@ class ApiClient {
   Future<List<Map<String, dynamic>>> locationHistory(int runId) async => _asMapList(await _request('GET', '/locations/history/$runId'));
   Future<Map<String, dynamic>> matchedLocationHistory(int runId) async => Map<String, dynamic>.from(await _request('GET', '/locations/matched/$runId'));
   Future<List<Map<String, dynamic>>> specialRequests() async => _asMapList(await _request('GET', '/special-collections'));
+  Future<Uint8List> specialRequestImage(int id) async {
+    final uri = Uri.parse('$baseUrl/special-collections/$id/image');
+    final headers = await _headers();
+    late http.Response response;
+    try {
+      response = await _http.get(uri, headers: headers).timeout(const Duration(seconds: 15));
+    } catch (_) {
+      throw const ApiException('Não foi possível carregar a foto da solicitação.');
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException('Não foi possível carregar a foto (${response.statusCode}).', response.statusCode);
+    }
+    return response.bodyBytes;
+  }
   Future<void> createSpecialRequest({required String descricao, required String endereco, required String imagem}) async {
     await _request('POST', '/special-collections', body: {'descricao': descricao, 'endereco': endereco, 'imagem_base64': imagem});
   }

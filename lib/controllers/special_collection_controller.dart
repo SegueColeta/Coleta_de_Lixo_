@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'dart:convert';
 import '../services/api_client.dart';
 
 class SpecialCollectionController {
@@ -17,17 +18,27 @@ class SpecialCollectionController {
   // Carrega o histórico
   Future<void> carregarHistorico() async {
     final pedidos = await ApiClient.instance.specialRequests();
-    historico = pedidos.map((item) => <String, String>{
-      'id': '${item['id']}',
-      'descricao': '${item['description'] ?? ''}',
-      'endereco': '${item['address'] ?? ''}',
-      'nome': '${item['citizen_name'] ?? ''}',
-      'telefone': '${item['phone'] ?? ''}',
-      'data': '${item['created_at'] ?? ''}',
-      'imagem': '${item['image_data'] ?? ''}',
-      'status': '${item['status'] ?? ''}',
-      'resposta': '${item['response'] ?? ''}',
-    }).toList();
+    historico = await Future.wait(pedidos.map((item) async {
+      var image = '${item['image_data'] ?? ''}';
+      if (image.startsWith('blob:')) {
+        try {
+          image = base64Encode(await ApiClient.instance.specialRequestImage(int.parse('${item['id']}')));
+        } catch (_) {
+          image = '';
+        }
+      }
+      return <String, String>{
+        'id': '${item['id']}',
+        'descricao': '${item['description'] ?? ''}',
+        'endereco': '${item['address'] ?? ''}',
+        'nome': '${item['citizen_name'] ?? ''}',
+        'telefone': '${item['phone'] ?? ''}',
+        'data': '${item['created_at'] ?? ''}',
+        'imagem': image,
+        'status': '${item['status'] ?? ''}',
+        'resposta': '${item['response'] ?? ''}',
+      };
+    }));
   }
 
   // Salva uma nova solicitação
@@ -51,7 +62,7 @@ class SpecialCollectionController {
   Future<void> atualizarSolicitacao(int index, Map<String, String> dadosAtualizados) async {
     final id = int.parse(historico[index]['id']!);
     await ApiClient.instance.updateSpecialRequest(
-      id, dadosAtualizados['descricao'] ?? '', dadosAtualizados['endereco'] ?? '', dadosAtualizados['imagem'] ?? '',
+      id, dadosAtualizados['descricao'] ?? '', dadosAtualizados['endereco'] ?? '', '',
     );
     await carregarHistorico();
   }
