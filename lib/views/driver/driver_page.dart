@@ -5,6 +5,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import '../../models/app_state.dart';
 import '../../services/api_client.dart';
+import '../support/support_page.dart';
 
 class DriverPage extends StatefulWidget {
   const DriverPage({super.key});
@@ -78,7 +79,6 @@ class _DriverPageState extends State<DriverPage> {
         _track.add(point);
         if (_track.length > 500) _track.removeAt(0);
       });
-      _mapController.move(point, 16);
     }
     try { await ApiClient.instance.recordLocation(runId, position.latitude, position.longitude); }
     catch (error) { debugPrint('Falha ao salvar localização: $error'); }
@@ -98,30 +98,65 @@ class _DriverPageState extends State<DriverPage> {
   void _showError(Object error) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString()))); }
 
   Future<void> _openProfile() async {
-    final account = await ApiClient.instance.currentUser();
+    final account = await ApiClient.instance.currentUser(refresh: true);
     if (!mounted || account == null) return;
-    final shouldLogout = await showDialog<bool>(
+    final name = TextEditingController(text: account['nome'] ?? '');
+    final email = TextEditingController(text: account['email'] ?? '');
+    final cpf = TextEditingController(text: account['cpf'] ?? '');
+    final phone = TextEditingController(text: account['telefone'] ?? '');
+    final address = TextEditingController(text: account['endereco'] ?? '');
+    final vehicle = TextEditingController(text: account['caminhao'] ?? '');
+    final password = TextEditingController();
+    final result = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Meu perfil'),
-        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(account['nome'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 6),
-          Text(account['email'] ?? ''),
-          Text('Veículo: ${account['caminhao'] ?? 'Não informado'}'),
-        ]),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Text('Minhas rotas', style: TextStyle(fontWeight: FontWeight.bold)),
+          if (_routes.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('Nenhuma rota atribu?da.')),
+          ..._routes.map((route) => Card(margin: const EdgeInsets.symmetric(vertical: 4), child: ListTile(
+            dense: true,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+            leading: const Icon(Icons.alt_route, color: Color(0xFF006B4F)),
+            title: Text(route['nome']?.toString() ?? 'Rota'),
+            subtitle: Text(((route['ruas'] as List?) ?? const []).join(', ')),
+          ))),
+          const Divider(height: 20),
+          TextField(controller: name, decoration: const InputDecoration(labelText: 'Nome')),
+          TextField(controller: email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'E-mail')),
+          TextField(controller: cpf, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'CPF')),
+          TextField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Telefone')),
+          TextField(controller: address, decoration: const InputDecoration(labelText: 'Endere\u00e7o')),
+          TextField(controller: vehicle, decoration: const InputDecoration(labelText: 'Ve\u00edculo')),
+          TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'Nova senha (opcional)')),
+        ])),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('FECHAR')),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('SAIR DA CONTA')),
+          TextButton(onPressed: () => Navigator.pop(context, 'support'), child: const Text('SUPORTE')),
+          TextButton(onPressed: () => Navigator.pop(context, 'logout'), child: const Text('SAIR DA CONTA')),
+          TextButton(onPressed: () => Navigator.pop(context, 'close'), child: const Text('FECHAR')),
+          ElevatedButton(onPressed: () => Navigator.pop(context, 'save'), child: const Text('SALVAR')),
         ],
       ),
     );
-    if (shouldLogout == true) {
+    if (result == 'support' && mounted) {
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => const SupportPage()));
+    } else if (result == 'save') {
+      try {
+        final values = <String, dynamic>{'nome': name.text.trim(), 'email': email.text.trim(), 'cpf': cpf.text.replaceAll(RegExp(r'\D'), ''), 'telefone': phone.text.trim(), 'endereco': address.text.trim(), 'caminhao': vehicle.text.trim()};
+        if (password.text.trim().isNotEmpty) values['senha'] = password.text.trim();
+        await ApiClient.instance.updateProfile(values);
+        motoristaLogadoGlobal = Motorista(nome: name.text.trim(), email: email.text.trim(), cpf: cpf.text.replaceAll(RegExp(r'\D'), ''), telefone: phone.text.trim(), endereco: address.text.trim(), caminhao: vehicle.text.trim(), senha: '');
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Perfil atualizado.')));
+      } catch (error) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    } else if (result == 'logout') {
       await _positionSubscription?.cancel();
       await ApiClient.instance.logout();
       motoristaLogadoGlobal = null;
       if (mounted) Navigator.pop(context);
     }
+    name.dispose(); email.dispose(); cpf.dispose(); phone.dispose(); address.dispose(); vehicle.dispose(); password.dispose();
   }
 
   @override
@@ -136,11 +171,18 @@ class _DriverPageState extends State<DriverPage> {
       body: _loading ? const Center(child: CircularProgressIndicator(color: Color(0xFF006B4F))) : Column(children: [
         Card(margin: const EdgeInsets.all(12), child: ListTile(leading: const Icon(Icons.local_shipping, color: Color(0xFF006B4F), size: 36), title: Text(driver?.nome ?? 'Motorista'), subtitle: Text('Veículo: ${driver?.caminhao ?? "Não informado"}'))),
         if (_error != null) Padding(padding: const EdgeInsets.all(8), child: Text(_error!, style: const TextStyle(color: Colors.red))),
-        if (_position != null) SizedBox(height: 210, child: FlutterMap(mapController: _mapController, options: MapOptions(initialCenter: _position!, initialZoom: 16), children: [
-          TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', userAgentPackageName: 'com.example.coleta_de_lixo'),
-          if (_track.length > 1) PolylineLayer(polylines: [Polyline(points: _track, strokeWidth: 4, color: const Color(0xFF006B4F))]),
-          MarkerLayer(markers: [Marker(point: _position!, width: 44, height: 44, child: const Icon(Icons.local_shipping, color: Color(0xFF006B4F), size: 36))]),
-        ])),
+        Builder(builder: (context) {
+          final selectedRoute = _routes.cast<Map<String, dynamic>?>().firstWhere((route) => route?['id'] == _activeRun?['route_id'], orElse: () => null) ?? (_routes.isEmpty ? null : _routes.first);
+          final planned = ((selectedRoute?['geometria'] as List?) ?? const []).map((point) => LatLng(((point as List)[0] as num).toDouble(), (point[1] as num).toDouble())).toList();
+          final center = _position ?? (planned.isNotEmpty ? planned.first : null);
+          if (center == null) return const SizedBox.shrink();
+          return SizedBox(height: 230, child: FlutterMap(mapController: _mapController, options: MapOptions(initialCenter: center, initialZoom: 15, initialCameraFit: planned.length > 1 ? CameraFit.bounds(bounds: LatLngBounds.fromPoints(planned), padding: const EdgeInsets.all(28)) : null), children: [
+            TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', userAgentPackageName: 'com.example.coleta_de_lixo'),
+            if (planned.length > 1) PolylineLayer(polylines: [Polyline(points: planned, strokeWidth: 5, color: const Color(0xFF1E9C49))]),
+            if (_track.length > 1) PolylineLayer(polylines: [Polyline(points: _track, strokeWidth: 4, color: const Color(0xFF2874D0))]),
+            if (_position != null) MarkerLayer(markers: [Marker(point: _position!, width: 44, height: 44, child: const Icon(Icons.local_shipping, color: Color(0xFF006B4F), size: 36))]),
+          ]));
+        }),
         const Padding(padding: EdgeInsets.fromLTRB(16, 8, 16, 4), child: Align(alignment: Alignment.centerLeft, child: Text('Minhas rotas', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)))),
         Expanded(child: _routes.isEmpty ? const Center(child: Text('Nenhuma rota atribuída.')) : ListView.builder(padding: const EdgeInsets.symmetric(horizontal: 12), itemCount: _routes.length, itemBuilder: (context, index) {
           final route = _routes[index];

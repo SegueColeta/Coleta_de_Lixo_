@@ -63,9 +63,9 @@ class ApiClient {
     return jsonDecode(response.body);
   }
 
-  Future<Map<String, dynamic>> register({required String nome, required String email, required String senha, String telefone = '', String endereco = ''}) async {
+  Future<Map<String, dynamic>> register({required String nome, required String email, required String senha, String cpf = '', String telefone = '', String endereco = ''}) async {
     final result = Map<String, dynamic>.from(await _request('POST', '/auth/register', authenticated: false, body: {
-      'nome': nome, 'email': email, 'senha': senha, 'telefone': telefone, 'endereco': endereco,
+      'nome': nome, 'email': email, 'cpf': cpf, 'senha': senha, 'telefone': telefone, 'endereco': endereco,
     }));
     await _saveSession(result);
     return Map<String, dynamic>.from(result['usuario']);
@@ -117,6 +117,10 @@ class ApiClient {
   Future<List<Map<String, dynamic>>> users() async => _asMapList(await _request('GET', '/users'));
   Future<Map<String, dynamic>> createUser(Map<String, dynamic> values) async => Map<String, dynamic>.from(await _request('POST', '/users', body: values));
   Future<List<Map<String, dynamic>>> drivers() async => _asMapList(await _request('GET', '/drivers'));
+  Future<List<Map<String, dynamic>>> supportMessages() async => _asMapList(await _request('GET', '/support/messages'));
+  Future<void> sendSupportMessage(String message) async {
+    await _request('POST', '/support/messages', body: {'mensagem': message});
+  }
   Future<Map<String, dynamic>> updateUser(int id, Map<String, dynamic> values) async => Map<String, dynamic>.from(await _request('PATCH', '/users/$id', body: values));
   Future<void> deleteUser(int id) async { await _request('DELETE', '/users/$id'); }
   Future<List<Map<String, dynamic>>> routes() async => _asMapList(await _request('GET', '/routes'));

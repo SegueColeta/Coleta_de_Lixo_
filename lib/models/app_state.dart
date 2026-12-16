@@ -2,12 +2,14 @@
 class UsuarioCidadao {
   final String nome;
   final String email;
+  final String cpf;
   final String endereco;
   final String telefone;
 
   UsuarioCidadao({
     required this.nome,
     required this.email,
+    this.cpf = '',
     required this.endereco,
     required this.telefone,
   });
@@ -29,7 +31,11 @@ class Motorista {
     required this.senha,
     this.id = '',
     this.email = '',
+    this.telefone = '',
+    this.endereco = '',
   });
+  final String telefone;
+  final String endereco;
 }
 
 // Modelo de Rota unificado
