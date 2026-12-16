@@ -19,7 +19,10 @@ class _DriverPageState extends State<DriverPage> {
   LatLng? _position;
   final MapController _mapController = MapController();
   final List<LatLng> _track = [];
+  List<LatLng> _roadTrack = [];
   StreamSubscription<Position>? _positionSubscription;
+  Timer? _matchTimer;
+  int? _matchingRunId;
   bool _loading = true;
   String? _error;
 
@@ -33,7 +36,11 @@ class _DriverPageState extends State<DriverPage> {
       final runs = results[1];
       final active = runs.where((run) => run['status'] == 'em_andamento').toList();
       if (mounted) setState(() { _routes = routes; _activeRun = active.isEmpty ? null : active.first; _loading = false; _error = null; });
-      if (_activeRun != null) await _beginGps(_activeRun!['id'] as int);
+      if (_activeRun != null) {
+        final runId = _activeRun!['id'] as int;
+        _startRoadMatchPolling(runId);
+        await _beginGps(runId);
+      }
     } catch (error) {
       if (mounted) setState(() { _error = error.toString(); _loading = false; });
     }
@@ -45,6 +52,28 @@ class _DriverPageState extends State<DriverPage> {
       if (mounted) setState(() => _activeRun = run);
       await _load();
     } catch (error) { _showError(error); }
+  }
+
+  void _startRoadMatchPolling(int runId) {
+    _matchTimer?.cancel();
+    _matchingRunId = runId;
+    _refreshRoadTrack(runId);
+    _matchTimer = Timer.periodic(const Duration(seconds: 20), (_) => _refreshRoadTrack(runId));
+  }
+
+  Future<void> _refreshRoadTrack(int runId) async {
+    try {
+      final result = await ApiClient.instance.matchedLocationHistory(runId);
+      if (!mounted || _matchingRunId != runId) return;
+      final points = ((result['geometry'] as List?) ?? const [])
+          .whereType<List>()
+          .where((point) => point.length >= 2 && point[0] is num && point[1] is num)
+          .map((point) => LatLng((point[0] as num).toDouble(), (point[1] as num).toDouble()))
+          .toList();
+      if (points.isNotEmpty) setState(() => _roadTrack = points);
+    } catch (error) {
+      debugPrint('Falha ao ajustar trajeto GPS nas ruas: $error');
+    }
   }
 
   Future<void> _beginGps(int runId) async {
@@ -90,7 +119,9 @@ class _DriverPageState extends State<DriverPage> {
     try {
       await ApiClient.instance.finishRoute(run['route_id'] as int);
       await _positionSubscription?.cancel();
-      if (mounted) setState(() { _activeRun = null; _track.clear(); });
+      _matchTimer?.cancel();
+      _matchingRunId = null;
+      if (mounted) setState(() { _activeRun = null; _track.clear(); _roadTrack.clear(); });
       await _load();
     } catch (error) { _showError(error); }
   }
@@ -152,6 +183,8 @@ class _DriverPageState extends State<DriverPage> {
       }
     } else if (result == 'logout') {
       await _positionSubscription?.cancel();
+      _matchTimer?.cancel();
+      _matchingRunId = null;
       await ApiClient.instance.logout();
       motoristaLogadoGlobal = null;
       if (mounted) Navigator.pop(context);
@@ -160,7 +193,7 @@ class _DriverPageState extends State<DriverPage> {
   }
 
   @override
-  void dispose() { _positionSubscription?.cancel(); super.dispose(); }
+  void dispose() { _positionSubscription?.cancel(); _matchTimer?.cancel(); super.dispose(); }
 
   @override
   Widget build(BuildContext context) {
@@ -175,11 +208,12 @@ class _DriverPageState extends State<DriverPage> {
           final selectedRoute = _routes.cast<Map<String, dynamic>?>().firstWhere((route) => route?['id'] == _activeRun?['route_id'], orElse: () => null) ?? (_routes.isEmpty ? null : _routes.first);
           final planned = ((selectedRoute?['geometria'] as List?) ?? const []).map((point) => LatLng(((point as List)[0] as num).toDouble(), (point[1] as num).toDouble())).toList();
           final center = _position ?? (planned.isNotEmpty ? planned.first : null);
+          final driveTrack = _roadTrack.length > 1 ? _roadTrack : _track;
           if (center == null) return const SizedBox.shrink();
           return SizedBox(height: 230, child: FlutterMap(mapController: _mapController, options: MapOptions(initialCenter: center, initialZoom: 15, initialCameraFit: planned.length > 1 ? CameraFit.bounds(bounds: LatLngBounds.fromPoints(planned), padding: const EdgeInsets.all(28)) : null), children: [
             TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', userAgentPackageName: 'com.example.coleta_de_lixo'),
             if (planned.length > 1) PolylineLayer(polylines: [Polyline(points: planned, strokeWidth: 5, color: const Color(0xFF1E9C49))]),
-            if (_track.length > 1) PolylineLayer(polylines: [Polyline(points: _track, strokeWidth: 4, color: const Color(0xFF2874D0))]),
+            if (driveTrack.length > 1) PolylineLayer(polylines: [Polyline(points: driveTrack, strokeWidth: 4, color: const Color(0xFF2874D0))]),
             if (_position != null) MarkerLayer(markers: [Marker(point: _position!, width: 44, height: 44, child: const Icon(Icons.local_shipping, color: Color(0xFF006B4F), size: 36))]),
           ]));
         }),

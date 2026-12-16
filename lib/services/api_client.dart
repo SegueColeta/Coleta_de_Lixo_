@@ -141,6 +141,7 @@ class ApiClient {
     await _request('POST', '/locations', body: {'percurso_id': runId, 'latitude': latitude, 'longitude': longitude});
   }
   Future<List<Map<String, dynamic>>> locationHistory(int runId) async => _asMapList(await _request('GET', '/locations/history/$runId'));
+  Future<Map<String, dynamic>> matchedLocationHistory(int runId) async => Map<String, dynamic>.from(await _request('GET', '/locations/matched/$runId'));
   Future<List<Map<String, dynamic>>> specialRequests() async => _asMapList(await _request('GET', '/special-collections'));
   Future<void> createSpecialRequest({required String descricao, required String endereco, required String imagem}) async {
     await _request('POST', '/special-collections', body: {'descricao': descricao, 'endereco': endereco, 'imagem_base64': imagem});
