@@ -5,9 +5,10 @@ import '../../services/api_client.dart';
 import '../support/support_page.dart';
 
 class ProfilePage extends StatefulWidget {
-  const ProfilePage({super.key, required this.isDriver});
+  const ProfilePage({super.key, required this.isDriver, this.onOpenRoutes});
 
   final bool isDriver;
+  final VoidCallback? onOpenRoutes;
 
   @override
   State<ProfilePage> createState() => _ProfilePageState();
@@ -164,6 +165,12 @@ class _ProfilePageState extends State<ProfilePage> {
                         title: Text(route['nome']?.toString() ?? 'Rota'),
                         subtitle: Text(((route['ruas'] as List?) ?? const []).join(', ')),
                       ))),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: widget.onOpenRoutes,
+                        icon: const Icon(Icons.map_outlined),
+                        label: const Text('Abrir painel das rotas'),
+                      ),
                     ],
                     Card(child: ListTile(
                       leading: const Icon(Icons.support_agent, color: Color(0xFF006B4F)),

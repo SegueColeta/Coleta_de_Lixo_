@@ -129,7 +129,10 @@ class _DriverPageState extends State<DriverPage> {
   void _showError(Object error) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString()))); }
 
   void _openProfile() {
-    Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfilePage(isDriver: true)));
+    Navigator.push(context, MaterialPageRoute(builder: (_) => ProfilePage(
+      isDriver: true,
+      onOpenRoutes: () => Navigator.pop(context),
+    )));
   }
 
   @override

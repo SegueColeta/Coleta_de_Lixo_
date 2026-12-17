@@ -56,25 +56,30 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _abrirPainelMotorista() async {
-    if (motoristaLogadoGlobal == null) {
-      try {
-        final conta = await ApiClient.instance.currentUser();
-        if (conta != null && conta['tipo'] == 'motorista') {
-          motoristaLogadoGlobal = Motorista(
-            nome: conta['nome'] ?? '', cpf: conta['cpf'] ?? '',
-            caminhao: conta['caminhao'] ?? '', senha: '', email: conta['email'] ?? '',
-            telefone: conta['telefone'] ?? '', endereco: conta['endereco'] ?? '',
-            cep: conta['cep'] ?? '', numero: conta['numero'] ?? '',
-          );
-        }
-      } catch (_) {}
+    Map<String, dynamic>? conta;
+    try {
+      conta = await ApiClient.instance.currentUser(refresh: true);
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+      return;
     }
     if (!mounted) return;
-    if (motoristaLogadoGlobal != null) {
-      await Navigator.push(context, MaterialPageRoute(builder: (_) => const DriverPage()));
-    } else {
+    if (conta == null || conta['tipo'] != 'motorista') {
       _exibirModalLogin(context);
+      return;
     }
+    motoristaLogadoGlobal = Motorista(
+      nome: conta['nome'] ?? '', cpf: conta['cpf'] ?? '',
+      caminhao: conta['caminhao'] ?? '', senha: '', email: conta['email'] ?? '',
+      telefone: conta['telefone'] ?? '', endereco: conta['endereco'] ?? '',
+      cep: conta['cep'] ?? '', numero: conta['numero'] ?? '',
+    );
+    setState(() {});
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => ProfilePage(
+      isDriver: true,
+      onOpenRoutes: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DriverPage())),
+    )));
+    if (mounted) setState(() {});
   }
 
   // Modal de Cadastro e Login do Cidadão
@@ -599,7 +604,7 @@ class _HomePageState extends State<HomePage> {
                       color: Color(0xFF006B4F),
                       size: 32,
                     ),
-                    tooltip: motoristaLogadoGlobal == null ? 'Acesso do motorista' : 'Voltar ao perfil do motorista',
+                    tooltip: motoristaLogadoGlobal == null ? 'Acesso do motorista' : 'Perfil do motorista',
                     onPressed: _abrirPainelMotorista,
                   ),
                 ],

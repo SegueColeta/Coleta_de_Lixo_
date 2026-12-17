@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
@@ -16,15 +17,48 @@ class _SpecialCollectionPageState extends State<SpecialCollectionPage> {
   final SpecialCollectionController _controller = SpecialCollectionController();
   final ImagePicker _picker = ImagePicker();
   File? _selectedImage;
+  bool _loadingHistory = true;
 
   @override
   void initState() {
     super.initState();
     _controller.carregarHistorico().then((_) {
-      if (mounted) setState(() {});
+      if (mounted) setState(() => _loadingHistory = false);
     }).catchError((error) {
+      if (mounted) setState(() => _loadingHistory = false);
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
     });
+  }
+
+  Uint8List? _decodeImage(String? value) {
+    if (value == null || value.isEmpty) return null;
+    final encoded = value.startsWith('data:image/') && value.contains(',')
+        ? value.substring(value.indexOf(',') + 1)
+        : value;
+    try {
+      final bytes = base64Decode(encoded);
+      return bytes.isEmpty ? null : bytes;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Future<void> _deleteRequest(int index) async {
+    try {
+      await _controller.deletarSolicitacao(index);
+      if (mounted) setState(() {});
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+    }
+  }
+
+  Future<void> _updateRequest(int index, Map<String, String> values) async {
+    try {
+      await _controller.atualizarSolicitacao(index, values);
+      if (mounted) setState(() {});
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+    }
   }
 
   @override
@@ -147,6 +181,7 @@ class _SpecialCollectionPageState extends State<SpecialCollectionPage> {
     final nomeEditController = TextEditingController(text: item['nome']);
     final telEditController = TextEditingController(text: item['telefone']);
     String? imagemBase64Edit = item['imagem'];
+    final imageBytes = _decodeImage(imagemBase64Edit);
 
     showDialog(
       context: context,
@@ -167,11 +202,11 @@ class _SpecialCollectionPageState extends State<SpecialCollectionPage> {
                 ),
                 const SizedBox(height: 16),
                 
-                if (imagemBase64Edit != null && imagemBase64Edit.isNotEmpty)
+                if (imageBytes != null)
                   ClipRRect(
                     borderRadius: BorderRadius.circular(12),
                     child: Image.memory(
-                      base64Decode(imagemBase64Edit),
+                      imageBytes,
                       height: 140,
                       width: double.infinity,
                       fit: BoxFit.cover,
@@ -238,8 +273,7 @@ class _SpecialCollectionPageState extends State<SpecialCollectionPage> {
                       icon: const Icon(Icons.delete_outline, color: Colors.red),
                       onPressed: () async {
                         Navigator.pop(context);
-                        await _controller.deletarSolicitacao(index);
-                        setState(() {});
+                        await _deleteRequest(index);
                       },
                     ),
                     Row(
@@ -264,9 +298,8 @@ class _SpecialCollectionPageState extends State<SpecialCollectionPage> {
                               'imagem': imagemBase64Edit ?? '',
                             };
 
-                            await _controller.atualizarSolicitacao(index, dadosAtualizados);
-                            if (context.mounted) Navigator.pop(context);
-                            setState(() {});
+                            Navigator.pop(context);
+                            await _updateRequest(index, dadosAtualizados);
                           },
                           child: const Text('Salvar', style: TextStyle(color: Colors.white)),
                         ),
@@ -458,7 +491,12 @@ class _SpecialCollectionPageState extends State<SpecialCollectionPage> {
                           const Text('Histórico de Solicitações', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black)),
                           const SizedBox(height: 16),
 
-                          _controller.historico.isEmpty
+                          _loadingHistory
+                              ? const Padding(
+                                  padding: EdgeInsets.all(16),
+                                  child: Center(child: CircularProgressIndicator()),
+                                )
+                              : _controller.historico.isEmpty
                               ? const Center(
                                   child: Padding(
                                     padding: EdgeInsets.symmetric(vertical: 12),
@@ -472,6 +510,7 @@ class _SpecialCollectionPageState extends State<SpecialCollectionPage> {
                                   itemBuilder: (context, index) {
                                     final item = _controller.historico[index];
                                     final String? imagemBase64 = item['imagem'];
+                                    final imageBytes = _decodeImage(imagemBase64);
 
                                     return Container(
                                       margin: const EdgeInsets.only(bottom: 8),
@@ -481,10 +520,10 @@ class _SpecialCollectionPageState extends State<SpecialCollectionPage> {
                                       ),
                                       child: ListTile(
                                         onTap: () => _exibirDetalhesSolicitacao(index, item),
-                                        leading: (imagemBase64 != null && imagemBase64.isNotEmpty)
+                                        leading: imageBytes != null
                                             ? ClipRRect(
                                                 borderRadius: BorderRadius.circular(8),
-                                                child: Image.memory(base64Decode(imagemBase64), width: 44, height: 44, fit: BoxFit.cover),
+                                                child: Image.memory(imageBytes, width: 44, height: 44, fit: BoxFit.cover),
                                               )
                                             : Container(
                                                 width: 44,
@@ -502,10 +541,7 @@ class _SpecialCollectionPageState extends State<SpecialCollectionPage> {
                                         ),
                                         trailing: IconButton(
                                           icon: const Icon(Icons.delete_outline, color: Colors.red),
-                                          onPressed: () async {
-                                            await _controller.deletarSolicitacao(index);
-                                            setState(() {});
-                                          },
+                                          onPressed: () => _deleteRequest(index),
                                         ),
                                       ),
                                     );
